@@ -34,6 +34,7 @@ export function PdfPage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scheduledTaskRef = useRef<ReturnType<RenderScheduler['schedule']> | null>(null);
   const priorityRef = useRef(priority);
+  const renderGenerationRef = useRef<{ active: boolean } | null>(null);
   const [shellWidth, setShellWidth] = useState(0);
   const [pageRatio, setPageRatio] = useState(placeholderRatio);
 
@@ -67,13 +68,21 @@ export function PdfPage({
       return;
     }
 
+    if (renderGenerationRef.current) {
+      renderGenerationRef.current.active = false;
+    }
+
+    const renderGeneration = { active: true };
+
+    renderGenerationRef.current = renderGeneration;
     let page: PDFPageProxy | undefined;
     let renderTask: RenderTask | undefined;
-    let renderSettled = false;
+    let runnerStarted = false;
 
     onMetrics(pageNumber, { canvasBytes: 0 });
 
     const scheduledTask = scheduler.schedule(pageNumber, priorityRef.current, async (signal) => {
+      runnerStarted = true;
       const startedAt = performance.now();
 
       try {
@@ -138,10 +147,15 @@ export function PdfPage({
           onError(toError(error));
         }
       } finally {
-        renderSettled = true;
+        // A page proxy owns cached operator-list and graphics resources. Release them
+        // after the render task has settled, including cancellation during getPage().
+        page?.cleanup();
 
-        if (signal.aborted) {
-          page?.cleanup();
+        if (signal.aborted && renderGeneration.active) {
+          // Drop the backing store only when this task still owns the canvas. A newer
+          // effect may already be rendering into the same DOM canvas.
+          canvas.width = 0;
+          canvas.height = 0;
         }
       }
     });
@@ -152,8 +166,11 @@ export function PdfPage({
       scheduledTask.cancel();
       scheduledTaskRef.current = null;
 
-      if (renderSettled) {
-        page?.cleanup();
+      // Queued work never enters its runner, so no runner finally-block will release
+      // this canvas. Active work owns cleanup and clears the backing store itself.
+      if (!runnerStarted && renderGeneration.active) {
+        canvas.width = 0;
+        canvas.height = 0;
       }
 
       onMetrics(pageNumber, null);
