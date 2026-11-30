@@ -118,7 +118,7 @@ export default function App() {
     >
       {pdf ? (
         <a
-          className="skip-link fixed left-4 top-4 z-50 rounded-md bg-stone-900 px-4 py-2 text-sm font-medium text-white shadow-lg outline-2 outline-offset-4 outline-stone-700 transition-transform focus:outline-stone-700"
+          className="fixed left-4 top-4 z-50 -translate-y-[calc(100%+1rem)] rounded-md bg-stone-900 px-4 py-2 text-sm font-medium text-white shadow-lg outline-2 outline-offset-4 outline-stone-700 transition-transform focus:translate-y-0 focus:outline-stone-700"
           href="#pdf-pages"
         >
           Skip to PDF pages

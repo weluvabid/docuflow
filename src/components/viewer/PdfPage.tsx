@@ -43,7 +43,7 @@ function PdfPageComponent({
 
   return (
     <div className="pdf-page-shell" ref={shellRef}>
-      <div className="page-skeleton" style={{ aspectRatio: `${pageRatio}` }} aria-hidden="true" />
+      <div className="w-full bg-white" style={{ aspectRatio: `${pageRatio}` }} aria-hidden="true" />
       <canvas
         ref={canvasRef}
         className="pdf-page-canvas"

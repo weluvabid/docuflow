@@ -364,28 +364,38 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   };
 
   return (
-    <div className="viewer-container">
-      <nav className="viewer-page-navigation" aria-label="Page navigation">
+    <div className="relative size-full min-h-0">
+      <nav
+        className="absolute left-1/2 top-3 z-[15] flex -translate-x-1/2 items-center gap-[5px] rounded-[9px] border border-stone-300/85 bg-stone-50/95 p-[5px] text-stone-700 shadow-[0_2px_8px_rgb(0_0_0_/_7%)] backdrop-blur-[8px] max-[640px]:top-2 max-[640px]:gap-0.5 max-[640px]:p-[3px]"
+        aria-label="Page navigation"
+      >
         <button
           type="button"
-          className="viewer-page-navigation-button"
+          className="grid size-7 cursor-pointer place-items-center rounded-md text-inherit hover:bg-stone-200 disabled:cursor-default disabled:opacity-30 max-[640px]:size-[26px]"
           aria-label="Previous page"
           title="Previous page"
           disabled={currentPage <= 1}
           onClick={() => navigateToPage(currentPage - 1)}
         >
-          <svg viewBox="0 0 20 20" aria-hidden="true">
+          <svg
+            className="size-4 fill-none stroke-current [stroke-width:1.6] [stroke-linecap:round] [stroke-linejoin:round]"
+            viewBox="0 0 20 20"
+            aria-hidden="true"
+          >
             <path d="m12.5 4.5-5 5.5 5 5.5" />
           </svg>
         </button>
-        <form className="viewer-page-navigation-form" onSubmit={handlePageSubmit}>
+        <form
+          className="flex items-center gap-[5px] text-[11px] tabular-nums text-stone-500"
+          onSubmit={handlePageSubmit}
+        >
           <label className="sr-only" htmlFor="pdf-page-number">
             Go to page
           </label>
           <input
             ref={pageInputRef}
             id="pdf-page-number"
-            className="viewer-page-navigation-input"
+            className="h-7 w-12 appearance-none rounded-[5px] border border-transparent bg-transparent text-center text-xs text-stone-800 outline-none focus-visible:border-stone-400 focus-visible:bg-white focus-visible:outline-2 focus-visible:outline-stone-500 focus-visible:outline-offset-1 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             type="number"
             inputMode="numeric"
             min={1}
@@ -408,13 +418,17 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         </form>
         <button
           type="button"
-          className="viewer-page-navigation-button"
+          className="grid size-7 cursor-pointer place-items-center rounded-md text-inherit hover:bg-stone-200 disabled:cursor-default disabled:opacity-30 max-[640px]:size-[26px]"
           aria-label="Next page"
           title="Next page"
           disabled={currentPage >= pdf.numPages}
           onClick={() => navigateToPage(currentPage + 1)}
         >
-          <svg viewBox="0 0 20 20" aria-hidden="true">
+          <svg
+            className="size-4 fill-none stroke-current [stroke-width:1.6] [stroke-linecap:round] [stroke-linejoin:round]"
+            viewBox="0 0 20 20"
+            aria-hidden="true"
+          >
             <path d="m7.5 4.5 5 5.5-5 5.5" />
           </svg>
         </button>
@@ -423,11 +437,11 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           Page {currentPage} of {pdf.numPages}
         </span>
-        <div className="virtual-document" style={{ height: `${totalSize}px` }}>
+        <div className="relative w-full" style={{ height: `${totalSize}px` }}>
           {virtualItems.map((virtualItem) => (
             <div
               key={virtualItem.key}
-              className="virtual-row"
+              className="absolute left-0 top-0 w-full"
               data-index={virtualItem.index}
               ref={virtualizer.measureElement}
               style={{
@@ -455,7 +469,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
       </div>
       {pdf.numPages > 1 && (
         <div
-          className="logical-scrollbar"
+          className="logical-scrollbar group absolute right-[7px] top-3 bottom-3 z-20 w-3.5 touch-none cursor-pointer select-none rounded-full opacity-[0.42] transition-opacity duration-[120ms] hover:opacity-100 focus-visible:opacity-100"
           role="scrollbar"
           aria-label="Document position"
           aria-controls="pdf-pages"
@@ -479,7 +493,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
           onKeyDown={handleScrollbarKeyDown}
         >
           <span
-            className="logical-scrollbar-thumb"
+            className="logical-scrollbar-thumb absolute right-1 w-1.5 min-h-3 rounded-full bg-[#777773] transition-[width,background-color] duration-100 group-hover:right-0.75 group-hover:w-2 group-hover:bg-[#42423f]"
             style={{ height: `${thumbHeight}%`, top: `${thumbTop}%` }}
           />
         </div>

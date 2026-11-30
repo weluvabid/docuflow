@@ -5,6 +5,22 @@ import {
   createPdfFixture,
 } from './pdf-fixtures';
 
+test('uses the bundled Atkinson Hyperlegible font for application UI', async ({ page }) => {
+  await page.goto('/');
+
+  const fontState = await page.evaluate(async () => {
+    await document.fonts.ready;
+
+    return {
+      family: getComputedStyle(document.body).fontFamily,
+      loaded: document.fonts.check('400 16px "Atkinson Hyperlegible"'),
+    };
+  });
+
+  expect(fontState.family).toContain('Atkinson Hyperlegible');
+  expect(fontState.loaded).toBe(true);
+});
+
 test('exposes the upload surface and PDF pages through accessible landmarks', async ({ page }) => {
   await page.goto('/');
 
