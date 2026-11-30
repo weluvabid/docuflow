@@ -26,6 +26,7 @@ function PdfPageComponent({
 }: PdfPageProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
   const shellWidth = useElementWidth(shellRef, true);
   const pageRatio = usePdfPageRender({
     pdf,
@@ -35,6 +36,7 @@ function PdfPageComponent({
     shellWidth,
     scheduler,
     canvasRef,
+    textLayerRef,
     onMetrics,
     onError,
   });
@@ -48,6 +50,7 @@ function PdfPageComponent({
         role="img"
         aria-label={`Page ${pageNumber}`}
       />
+      <div ref={textLayerRef} className="textLayer pdf-page-text-layer" aria-hidden="true" />
     </div>
   );
 }

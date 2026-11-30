@@ -79,3 +79,20 @@ test('moves focus to the password field and exposes retry feedback', async ({ pa
   await expect(password).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('status')).toHaveText('Incorrect password. Try again.');
 });
+
+test('keeps the skip link visually hidden until keyboard focus', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'skip-link.pdf',
+    mimeType: 'application/pdf',
+    buffer: createPdfFixture(),
+  });
+
+  const skipLink = page.getByRole('link', { name: 'Skip to PDF pages' });
+
+  await expect(skipLink).toBeAttached();
+  await expect(skipLink).not.toBeVisible();
+
+  await skipLink.focus();
+  await expect(skipLink).toBeVisible();
+});

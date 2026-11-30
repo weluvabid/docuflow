@@ -53,3 +53,48 @@ export function estimatePageHeight(viewportWidth: number, pageRatio: number): nu
 
   return pageWidth / pageRatio + 28;
 }
+
+export function getScrollWindowShift(
+  direction: 1 | -1,
+  rangeStart: number,
+  rangeEnd: number,
+  windowStartPage: number,
+  windowPageCount: number,
+  totalPages: number,
+): number {
+  if (
+    direction > 0 &&
+    rangeEnd >= windowPageCount - 160 &&
+    windowStartPage + windowPageCount < totalPages
+  ) {
+    return Math.min(400, totalPages - windowStartPage - windowPageCount);
+  }
+
+  if (direction < 0 && rangeStart <= 160 && windowStartPage > 0) {
+    return -Math.min(400, windowStartPage);
+  }
+
+  return 0;
+}
+
+export function getLogicalPageFromRatio(ratio: number, totalPages: number): number {
+  if (totalPages <= 1) {
+    return 1;
+  }
+
+  return 1 + Math.round(Math.max(0, Math.min(1, ratio)) * (totalPages - 1));
+}
+
+export function getLogicalScrollbarThumb(
+  currentPage: number,
+  totalPages: number,
+  viewportHeight: number,
+  estimatedPageHeight: number,
+): { height: number; top: number } {
+  const documentHeight = Math.max(1, totalPages * estimatedPageHeight);
+  const height = Math.max(2, Math.min(100, (100 * Math.max(1, viewportHeight)) / documentHeight));
+  const progress =
+    (Math.max(1, Math.min(totalPages, currentPage)) - 1) / Math.max(1, totalPages - 1);
+
+  return { height, top: progress * (100 - height) };
+}

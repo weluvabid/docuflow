@@ -93,7 +93,7 @@ export default function App() {
     >
       {pdf ? (
         <a
-          className="fixed left-2 top-2 z-20 -translate-y-full rounded-md bg-stone-800 px-3 py-2 text-sm text-white no-underline focus:translate-y-0"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-stone-900 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:shadow-lg focus:outline-2 focus:outline-offset-4 focus:outline-stone-700"
           href="#pdf-pages"
         >
           Skip to PDF pages
@@ -164,6 +164,7 @@ export default function App() {
       >
         {pdf ? (
           <PdfViewer
+            key={pdf.fingerprints[0] ?? fileName}
             pdf={pdf}
             onMetrics={onPageMetrics}
             onSchedulerMetrics={onSchedulerMetrics}

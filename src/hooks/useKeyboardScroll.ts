@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
 
-export function useKeyboardScroll(elementRef: RefObject<HTMLElement | null>): void {
+export function useKeyboardScroll(
+  elementRef: RefObject<HTMLElement | null>,
+  onHome?: () => void,
+  onEnd?: () => void,
+): void {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const element = elementRef.current;
@@ -15,15 +19,22 @@ export function useKeyboardScroll(elementRef: RefObject<HTMLElement | null>): vo
       }
 
       event.preventDefault();
-      element.scrollTo({
-        top: event.key === 'Home' ? 0 : element.scrollHeight - element.clientHeight,
-        behavior: 'auto',
-      });
+
+      const navigate = event.key === 'Home' ? onHome : onEnd;
+
+      if (navigate) {
+        navigate();
+      } else {
+        element.scrollTo({
+          top: event.key === 'Home' ? 0 : element.scrollHeight - element.clientHeight,
+          behavior: 'auto',
+        });
+      }
     };
 
     // Capture at document level for consistent Home/End handling across engines.
     document.addEventListener('keydown', handleKeyDown, true);
 
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [elementRef]);
+  }, [elementRef, onEnd, onHome]);
 }

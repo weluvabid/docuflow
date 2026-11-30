@@ -1,4 +1,9 @@
-import { memo, useCallback, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type {
+  FormEvent,
+  PointerEvent as ReactPointerEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { SchedulerSnapshot } from '../../engine/scheduling/RenderScheduler';
@@ -6,9 +11,18 @@ import { useElementWidth } from '../../hooks/useElementWidth';
 import { useKeyboardScroll } from '../../hooks/useKeyboardScroll';
 import { usePdfPageGeometry } from '../../hooks/usePdfPageGeometry';
 import { useRenderScheduler } from '../../hooks/useRenderScheduler';
-import { estimatePageHeight, getCurrentPage, getPageRenderPriority } from '../../lib/viewer';
+import {
+  estimatePageHeight,
+  getCurrentPage,
+  getPageRenderPriority,
+  getScrollWindowShift,
+  getLogicalPageFromRatio,
+  getLogicalScrollbarThumb,
+} from '../../lib/viewer';
 import type { PageRenderMetric } from '../../lib/renderMetrics';
 import { PdfPage } from './PdfPage';
+
+const MAX_WINDOW_PAGES = 800;
 
 interface PdfViewerProps {
   pdf: PDFDocumentProxy;
@@ -19,13 +33,57 @@ interface PdfViewerProps {
 
 function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfViewerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pageInputRef = useRef<HTMLInputElement>(null);
   const viewportWidth = useElementWidth(scrollRef);
   const pageRatio = usePdfPageGeometry(pdf, onError);
+  const [windowStartPage, setWindowStartPage] = useState(0);
+  const pendingEdgeRef = useRef<'start' | 'end' | null>(null);
+  const pendingLogicalPageRef = useRef<number | null>(null);
+  const scrollbarDraggingRef = useRef(false);
+  const rebasingRef = useRef(false);
+  const rebaseFrameRef = useRef<number | null>(null);
   const previousScrollOffsetRef = useRef(0);
   const scrollDirectionRef = useRef<1 | -1>(1);
   const scheduler = useRenderScheduler(onSchedulerMetrics, onError);
 
-  useKeyboardScroll(scrollRef);
+  const lastPageInWindow = Math.min(pdf.numPages, windowStartPage + MAX_WINDOW_PAGES);
+  const windowPageCount = lastPageInWindow - windowStartPage;
+
+  const navigateToEdge = useCallback(
+    (edge: 'start' | 'end') => {
+      const nextStart = edge === 'start' ? 0 : Math.max(0, pdf.numPages - MAX_WINDOW_PAGES);
+
+      if (nextStart === windowStartPage) {
+        const element = scrollRef.current;
+
+        if (element) {
+          element.scrollTop = edge === 'start' ? 0 : element.scrollHeight;
+        }
+
+        return;
+      }
+
+      pendingLogicalPageRef.current = null;
+      pendingEdgeRef.current = edge;
+      setWindowStartPage(nextStart);
+    },
+    [pdf.numPages, windowStartPage],
+  );
+
+  useKeyboardScroll(
+    scrollRef,
+    () => navigateToEdge('start'),
+    () => navigateToEdge('end'),
+  );
+
+  useEffect(
+    () => () => {
+      if (rebaseFrameRef.current !== null) {
+        cancelAnimationFrame(rebaseFrameRef.current);
+      }
+    },
+    [],
+  );
 
   const estimateSize = useCallback(
     () => estimatePageHeight(viewportWidth, pageRatio),
@@ -34,12 +92,12 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
-    count: pdf.numPages,
+    count: windowPageCount,
     getScrollElement: () => scrollRef.current,
     estimateSize,
     overscan: 3,
     gap: 24,
-    getItemKey: (index) => index + 1,
+    getItemKey: (index) => windowStartPage + index + 1,
     onChange: (instance) => {
       const nextOffset = instance.scrollOffset ?? 0;
 
@@ -47,8 +105,139 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         scrollDirectionRef.current = nextOffset > previousScrollOffsetRef.current ? 1 : -1;
         previousScrollOffsetRef.current = nextOffset;
       }
+
+      const range = instance.range;
+      const scrollElement = scrollRef.current;
+
+      if (!range || !scrollElement || rebasingRef.current) {
+        return;
+      }
+
+      const shift = range
+        ? getScrollWindowShift(
+            scrollDirectionRef.current,
+            range.startIndex,
+            range.endIndex,
+            windowStartPage,
+            windowPageCount,
+            pdf.numPages,
+          )
+        : 0;
+
+      if (shift !== 0 && rebaseFrameRef.current === null) {
+        const shiftOffset = instance.getOffsetForIndex(Math.abs(shift), 'start')?.[0];
+
+        if (shiftOffset !== undefined) {
+          // TanStack Virtual invokes onChange from its measurement/notification
+          // cycle. Defer both scroll rebasing and React state updates so we never
+          // synchronously re-enter that cycle from inside onChange.
+          rebasingRef.current = true;
+          rebaseFrameRef.current = requestAnimationFrame(() => {
+            rebaseFrameRef.current = null;
+
+            const currentOffset = scrollElement.scrollTop;
+
+            scrollElement.scrollTop =
+              shift > 0 ? Math.max(0, currentOffset - shiftOffset) : currentOffset + shiftOffset;
+            previousScrollOffsetRef.current = scrollElement.scrollTop;
+            setWindowStartPage((current) => current + shift);
+          });
+        }
+      }
     },
   });
+
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+
+    if (!element) {
+      return;
+    }
+
+    const pendingPage = pendingLogicalPageRef.current;
+
+    if (pendingPage !== null) {
+      pendingLogicalPageRef.current = null;
+      const localIndex = Math.max(
+        0,
+        Math.min(windowPageCount - 1, pendingPage - windowStartPage - 1),
+      );
+
+      virtualizer.scrollToIndex(localIndex, { align: 'start' });
+      previousScrollOffsetRef.current = element.scrollTop;
+    } else {
+      const pendingEdge = pendingEdgeRef.current;
+
+      if (pendingEdge) {
+        element.scrollTop = pendingEdge === 'start' ? 0 : element.scrollHeight;
+        pendingEdgeRef.current = null;
+        previousScrollOffsetRef.current = element.scrollTop;
+      }
+    }
+
+    rebasingRef.current = false;
+  }, [virtualizer, windowPageCount, windowStartPage]);
+
+  const navigateToPage = useCallback(
+    (requestedPage: number) => {
+      const targetPage = Math.max(1, Math.min(pdf.numPages, Math.round(requestedPage)));
+
+      if (rebaseFrameRef.current !== null) {
+        cancelAnimationFrame(rebaseFrameRef.current);
+        rebaseFrameRef.current = null;
+      }
+
+      rebasingRef.current = false;
+      const nextStart = Math.max(
+        0,
+        Math.min(
+          targetPage - 1 - Math.floor(MAX_WINDOW_PAGES / 2),
+          pdf.numPages - MAX_WINDOW_PAGES,
+        ),
+      );
+
+      pendingEdgeRef.current = null;
+
+      if (nextStart === windowStartPage) {
+        pendingLogicalPageRef.current = null;
+        virtualizer.scrollToIndex(targetPage - windowStartPage - 1, { align: 'start' });
+
+        return;
+      }
+
+      pendingLogicalPageRef.current = targetPage;
+      pendingEdgeRef.current = null;
+      setWindowStartPage(nextStart);
+    },
+    [pdf.numPages, virtualizer, windowStartPage],
+  );
+
+  const handleScrollbarPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      scrollbarDraggingRef.current = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+
+      navigateToPage(getLogicalPageFromRatio(ratio, pdf.numPages));
+    },
+    [navigateToPage, pdf.numPages],
+  );
+
+  const handleScrollbarPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!scrollbarDraggingRef.current) {
+        return;
+      }
+
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+
+      navigateToPage(getLogicalPageFromRatio(ratio, pdf.numPages));
+    },
+    [navigateToPage, pdf.numPages],
+  );
 
   const virtualItems = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
@@ -57,7 +246,69 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   // Announce the page occupying the viewport's visual center, not merely the
   // first partially visible page. This remains stable across browser scroll models.
   const readingOffset = scrollOffset + viewportHeight / 2;
-  const currentPage = getCurrentPage(virtualItems, readingOffset, pdf.numPages);
+  const currentPage =
+    windowStartPage + getCurrentPage(virtualItems, readingOffset, windowPageCount);
+
+  useEffect(() => {
+    if (pageInputRef.current && document.activeElement !== pageInputRef.current) {
+      pageInputRef.current.value = String(currentPage);
+    }
+  }, [currentPage]);
+
+  const handlePageSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const requestedPage = Number(pageInputRef.current?.value);
+
+      if (Number.isInteger(requestedPage)) {
+        const targetPage = Math.max(1, Math.min(pdf.numPages, requestedPage));
+
+        navigateToPage(targetPage);
+
+        if (pageInputRef.current) {
+          pageInputRef.current.value = String(targetPage);
+        }
+      } else if (pageInputRef.current) {
+        pageInputRef.current.value = String(currentPage);
+      }
+    },
+    [currentPage, navigateToPage, pdf.numPages],
+  );
+
+  const handleScrollbarKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      let target: number | null = null;
+
+      if (event.key === 'ArrowDown' || event.key === 'PageDown') {
+        target = currentPage + (event.key === 'PageDown' ? 10 : 1);
+      }
+
+      if (event.key === 'ArrowUp' || event.key === 'PageUp') {
+        target = currentPage - (event.key === 'PageUp' ? 10 : 1);
+      }
+
+      if (event.key === 'Home') {
+        target = 1;
+      }
+
+      if (event.key === 'End') {
+        target = pdf.numPages;
+      }
+
+      if (target !== null) {
+        event.preventDefault();
+        navigateToPage(target);
+      }
+    },
+    [currentPage, navigateToPage, pdf.numPages],
+  );
+
+  const { height: thumbHeight, top: thumbTop } = getLogicalScrollbarThumb(
+    currentPage,
+    pdf.numPages,
+    viewportHeight,
+    estimateSize(),
+  );
 
   const scrollportProps = {
     id: 'pdf-pages',
@@ -69,39 +320,126 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   };
 
   return (
-    <div className="viewer-scrollport" {...scrollportProps} ref={scrollRef}>
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-        Page {currentPage} of {pdf.numPages}
-      </span>
-      <div className="virtual-document" style={{ height: `${totalSize}px` }}>
-        {virtualItems.map((virtualItem) => (
-          <div
-            key={virtualItem.key}
-            className="virtual-row"
-            data-index={virtualItem.index}
-            ref={virtualizer.measureElement}
-            style={{
-              transform: `translateY(${virtualItem.start}px)`,
+    <div className="viewer-container">
+      <nav className="viewer-page-navigation" aria-label="Page navigation">
+        <button
+          type="button"
+          className="viewer-page-navigation-button"
+          aria-label="Previous page"
+          title="Previous page"
+          disabled={currentPage <= 1}
+          onClick={() => navigateToPage(currentPage - 1)}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="m12.5 4.5-5 5.5 5 5.5" />
+          </svg>
+        </button>
+        <form className="viewer-page-navigation-form" onSubmit={handlePageSubmit}>
+          <label className="sr-only" htmlFor="pdf-page-number">
+            Go to page
+          </label>
+          <input
+            ref={pageInputRef}
+            id="pdf-page-number"
+            className="viewer-page-navigation-input"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={pdf.numPages}
+            defaultValue={currentPage}
+            onBlur={() => {
+              const value = Number(pageInputRef.current?.value);
+
+              if (!Number.isInteger(value) || value < 1 || value > pdf.numPages) {
+                if (pageInputRef.current) {
+                  pageInputRef.current.value = String(currentPage);
+                }
+              }
             }}
-          >
-            <PdfPage
-              pdf={pdf}
-              pageNumber={virtualItem.index + 1}
-              priority={getPageRenderPriority(
-                virtualItem.start,
-                virtualItem.end,
-                scrollOffset,
-                viewportHeight,
-                scrollDirectionRef.current,
-              )}
-              placeholderRatio={pageRatio}
-              scheduler={scheduler}
-              onMetrics={onMetrics}
-              onError={onError}
-            />
-          </div>
-        ))}
+          />
+          <span aria-hidden="true">/ {pdf.numPages.toLocaleString()}</span>
+          <button className="sr-only" type="submit">
+            Go to page
+          </button>
+        </form>
+        <button
+          type="button"
+          className="viewer-page-navigation-button"
+          aria-label="Next page"
+          title="Next page"
+          disabled={currentPage >= pdf.numPages}
+          onClick={() => navigateToPage(currentPage + 1)}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="m7.5 4.5 5 5.5-5 5.5" />
+          </svg>
+        </button>
+      </nav>
+      <div className="viewer-scrollport" {...scrollportProps} ref={scrollRef}>
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          Page {currentPage} of {pdf.numPages}
+        </span>
+        <div className="virtual-document" style={{ height: `${totalSize}px` }}>
+          {virtualItems.map((virtualItem) => (
+            <div
+              key={virtualItem.key}
+              className="virtual-row"
+              data-index={virtualItem.index}
+              ref={virtualizer.measureElement}
+              style={{
+                transform: `translateY(${virtualItem.start}px)`,
+              }}
+            >
+              <PdfPage
+                pdf={pdf}
+                pageNumber={windowStartPage + virtualItem.index + 1}
+                priority={getPageRenderPriority(
+                  virtualItem.start,
+                  virtualItem.end,
+                  scrollOffset,
+                  viewportHeight,
+                  scrollDirectionRef.current,
+                )}
+                placeholderRatio={pageRatio}
+                scheduler={scheduler}
+                onMetrics={onMetrics}
+                onError={onError}
+              />
+            </div>
+          ))}
+        </div>
       </div>
+      {pdf.numPages > 1 && (
+        <div
+          className="logical-scrollbar"
+          role="scrollbar"
+          aria-label="Document position"
+          aria-controls="pdf-pages"
+          aria-orientation="vertical"
+          aria-valuemin={1}
+          aria-valuemax={pdf.numPages}
+          aria-valuenow={currentPage}
+          aria-valuetext={`Page ${currentPage} of ${pdf.numPages}`}
+          tabIndex={0}
+          onPointerDown={handleScrollbarPointerDown}
+          onPointerMove={handleScrollbarPointerMove}
+          onPointerUp={() => {
+            scrollbarDraggingRef.current = false;
+          }}
+          onPointerCancel={() => {
+            scrollbarDraggingRef.current = false;
+          }}
+          onLostPointerCapture={() => {
+            scrollbarDraggingRef.current = false;
+          }}
+          onKeyDown={handleScrollbarKeyDown}
+        >
+          <span
+            className="logical-scrollbar-thumb"
+            style={{ height: `${thumbHeight}%`, top: `${thumbTop}%` }}
+          />
+        </div>
+      )}
     </div>
   );
 }

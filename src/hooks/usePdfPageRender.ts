@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { TextLayer } from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { RenderScheduler } from '../engine/scheduling/RenderScheduler';
 import { toError } from '../lib/errors';
@@ -13,6 +14,7 @@ interface UsePdfPageRenderOptions {
   shellWidth: number;
   scheduler: RenderScheduler;
   canvasRef: RefObject<HTMLCanvasElement | null>;
+  textLayerRef: RefObject<HTMLDivElement | null>;
   onMetrics: (pageNumber: number, metric: PageRenderMetric | null) => void;
   onError: (error: Error) => void;
 }
@@ -25,6 +27,7 @@ export function usePdfPageRender({
   shellWidth,
   scheduler,
   canvasRef,
+  textLayerRef,
   onMetrics,
   onError,
 }: UsePdfPageRenderOptions): number {
@@ -40,8 +43,9 @@ export function usePdfPageRender({
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    const textLayerElement = textLayerRef.current;
 
-    if (!canvas || shellWidth <= 0) {
+    if (!canvas || !textLayerElement || shellWidth <= 0) {
       return;
     }
 
@@ -54,6 +58,7 @@ export function usePdfPageRender({
     renderGenerationRef.current = renderGeneration;
     let page: PDFPageProxy | undefined;
     let renderTask: RenderTask | undefined;
+    let textLayer: TextLayer | undefined;
     let runnerStarted = false;
     let runnerSettled = false;
 
@@ -88,6 +93,7 @@ export function usePdfPageRender({
 
         setPageRatio(baseViewport.width / baseViewport.height);
         canvas.style.opacity = '0';
+        textLayerElement.replaceChildren();
         canvas.width = canvasWidth;
         canvas.height = canvasHeight;
         canvas.style.width = `${viewport.width}px`;
@@ -126,6 +132,45 @@ export function usePdfPageRender({
         }
 
         if (!signal.aborted) {
+          try {
+            textLayerElement.replaceChildren();
+            // PDF.js 6 computes text geometry from this CSS variable. Without
+            // matching the TextLayer viewport scale, glyph boxes can drift from
+            // the canvas and native selection picks the wrong line.
+            textLayerElement.style.setProperty('--total-scale-factor', String(viewport.scale));
+            const textContent = await page.getTextContent();
+
+            if (signal.aborted) {
+              return;
+            }
+
+            textLayer = new TextLayer({
+              textContentSource: textContent,
+              container: textLayerElement,
+              viewport,
+            });
+            const cancelTextLayer = () => textLayer?.cancel();
+
+            signal.addEventListener('abort', cancelTextLayer, { once: true });
+
+            try {
+              await textLayer.render();
+            } finally {
+              signal.removeEventListener('abort', cancelTextLayer);
+            }
+          } catch (textError) {
+            if (signal.aborted) {
+              return;
+            }
+
+            textLayerElement.replaceChildren();
+            onError(toError(textError, 'Unable to render selectable PDF text.'));
+          }
+
+          if (signal.aborted) {
+            return;
+          }
+
           canvas.style.opacity = '1';
           canvas.dataset.renderState = 'rendered';
 
@@ -174,6 +219,8 @@ export function usePdfPageRender({
 
     return () => {
       scheduledTask.cancel();
+      textLayer?.cancel();
+      textLayerElement.replaceChildren();
       scheduledTaskRef.current = null;
 
       if ((!runnerStarted || runnerSettled) && renderGeneration.active) {
@@ -184,7 +231,7 @@ export function usePdfPageRender({
 
       onMetrics(pageNumber, null);
     };
-  }, [canvasRef, onError, onMetrics, pageNumber, pdf, scheduler, shellWidth]);
+  }, [canvasRef, textLayerRef, onError, onMetrics, pageNumber, pdf, scheduler, shellWidth]);
 
   return pageRatio;
 }
