@@ -31,26 +31,38 @@ export function createPdfFixture(): Buffer {
   return Buffer.from(chunks.join(''), 'binary');
 }
 
-/** Builds a deterministic multi-page PDF for virtualization and lifecycle stress tests. */
-export function createMultipagePdfFixture(pageCount: number): Buffer {
-  if (!Number.isInteger(pageCount) || pageCount < 1) {
-    throw new RangeError('PDF page count must be a positive integer.');
+/** Builds a deterministic PDF whose pages exercise distinct viewport geometries. */
+export function createGeometryPdfFixture(
+  pageSizes: ReadonlyArray<{ width: number; height: number }>,
+): Buffer {
+  if (
+    pageSizes.length === 0 ||
+    pageSizes.some(
+      ({ width, height }) =>
+        !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0,
+    )
+  ) {
+    throw new RangeError('PDF page sizes must contain positive finite dimensions.');
   }
 
-  const objects: string[] = [];
-  const pageObjectIds = Array.from({ length: pageCount }, (_, index) => 3 + index * 2);
+  const pageObjectIds = Array.from({ length: pageSizes.length }, (_, index) => 3 + index * 2);
   const contentObjectIds = pageObjectIds.map((id) => id + 1);
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageSizes.length} >>`,
+  ];
 
-  objects.push('<< /Type /Catalog /Pages 2 0 R >>');
-  objects.push(
-    `<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageCount} >>`,
-  );
+  for (let index = 0; index < pageSizes.length; index += 1) {
+    const size = pageSizes[index];
 
-  for (let index = 0; index < pageCount; index += 1) {
+    if (!size) {
+      throw new Error(`Missing page dimensions at index ${index}.`);
+    }
+
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents ${contentObjectIds[index]} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${size.width} ${size.height}] /Resources << >> /Contents ${contentObjectIds[index]} 0 R >>`,
+      '<< /Length 0 >>\nstream\n\nendstream',
     );
-    objects.push('<< /Length 0 >>\nstream\n\nendstream');
   }
 
   const chunks = ['%PDF-1.7\n'];
@@ -76,4 +88,15 @@ export function createMultipagePdfFixture(pageCount: number): Buffer {
   );
 
   return Buffer.from(chunks.join(''), 'binary');
+}
+
+/** Builds a deterministic multi-page PDF for virtualization and lifecycle stress tests. */
+export function createMultipagePdfFixture(pageCount: number): Buffer {
+  if (!Number.isInteger(pageCount) || pageCount < 1) {
+    throw new RangeError('PDF page count must be a positive integer.');
+  }
+
+  return createGeometryPdfFixture(
+    Array.from({ length: pageCount }, () => ({ width: 612, height: 792 })),
+  );
 }
