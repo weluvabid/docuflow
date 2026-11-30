@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChangeEvent, DragEvent } from 'react';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
+import { PerformanceHud } from '../components/metrics/PerformanceHud';
+import type { PageRenderMetric } from '../components/viewer/PdfPage';
+import { PdfViewer } from '../components/viewer/PdfViewer';
+import { pdfjs } from '../lib/pdf';
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Unable to open this PDF.';
+}
+
+export default function App() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const loadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
+  const loadSequenceRef = useRef(0);
+  const pageMetricsRef = useRef(new Map<number, PageRenderMetric>());
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState('');
+  const [fps, setFps] = useState(0);
+  const [pageMetrics, setPageMetrics] = useState({
+    renderedPages: 0,
+    canvasMemoryBytes: 0,
+    activeRenders: 0,
+  });
+
+  const loadFile = useCallback(async (file: File) => {
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setError('Choose a PDF file.');
+
+      return;
+    }
+
+    const sequence = ++loadSequenceRef.current;
+    const previousTask = loadingTaskRef.current;
+
+    loadingTaskRef.current = null;
+
+    setError('');
+    setIsLoading(true);
+    setPdf(null);
+    pageMetricsRef.current.clear();
+    setPageMetrics({ renderedPages: 0, canvasMemoryBytes: 0, activeRenders: 0 });
+
+    try {
+      await previousTask?.destroy();
+      const data = new Uint8Array(await file.arrayBuffer());
+
+      if (sequence !== loadSequenceRef.current) {
+        return;
+      }
+
+      const loadingTask = pdfjs.getDocument({ data });
+
+      loadingTaskRef.current = loadingTask;
+      const document = await loadingTask.promise;
+
+      if (sequence !== loadSequenceRef.current) {
+        await loadingTask.destroy();
+
+        return;
+      }
+
+      setPdf(document);
+      setFileName(file.name);
+    } catch (loadError) {
+      if (sequence === loadSequenceRef.current) {
+        setError(getErrorMessage(loadError));
+      }
+    } finally {
+      if (sequence === loadSequenceRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+
+    if (file) {
+      loadFile(file).catch((loadError: unknown) => setError(getErrorMessage(loadError)));
+      event.currentTarget.value = '';
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+
+    const file = event.dataTransfer.files[0];
+
+    if (file) {
+      loadFile(file).catch((loadError: unknown) => setError(getErrorMessage(loadError)));
+    }
+  };
+
+  const handlePageMetrics = useCallback((pageNumber: number, metric: PageRenderMetric | null) => {
+    if (metric) {
+      pageMetricsRef.current.set(pageNumber, metric);
+    } else {
+      pageMetricsRef.current.delete(pageNumber);
+    }
+
+    let renderedPages = 0;
+    let canvasMemoryBytes = 0;
+    let activeRenders = 0;
+
+    for (const entry of pageMetricsRef.current.values()) {
+      if (entry.canvasBytes > 0) {
+        renderedPages += 1;
+      }
+
+      canvasMemoryBytes += entry.canvasBytes;
+
+      if (entry.isRendering) {
+        activeRenders += 1;
+      }
+    }
+
+    setPageMetrics({ renderedPages, canvasMemoryBytes, activeRenders });
+  }, []);
+
+  const handlePageError = useCallback((pageError: Error) => {
+    setError(pageError.message);
+  }, []);
+
+  useEffect(() => {
+    let frameId = 0;
+    let frames = 0;
+    let lastSample = performance.now();
+
+    const measure = (now: number) => {
+      frames += 1;
+
+      if (now - lastSample >= 500) {
+        setFps(Math.round((frames * 1000) / (now - lastSample)));
+        frames = 0;
+        lastSample = now;
+      }
+
+      frameId = requestAnimationFrame(measure);
+    };
+
+    frameId = requestAnimationFrame(measure);
+
+    return () => cancelAnimationFrame(frameId);
+  }, []);
+
+  useEffect(
+    () => () => {
+      loadSequenceRef.current += 1;
+      loadingTaskRef.current?.destroy().catch((destroyError: unknown) => {
+        console.error('Failed to release the PDF loading task.', destroyError);
+      });
+    },
+    [],
+  );
+
+  return (
+    <main
+      className="app-shell"
+      onDragEnter={(event) => {
+        event.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDragLeave={(event) => {
+        const nextTarget = event.relatedTarget;
+
+        if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+          setIsDragging(false);
+        }
+      }}
+      onDrop={handleDrop}
+    >
+      <header className="app-header">
+        <div className="brand-lockup">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none">
+              <path d="M5 2.75h6.1L15.5 7v10.25H5V2.75Z" />
+              <path d="M11 2.75V7h4.5M7.75 10h5.5M7.75 13h5.5" />
+            </svg>
+          </span>
+          <span>DocuFlow</span>
+        </div>
+        {pdf ? (
+          <div className="document-actions">
+            <span className="document-name" title={fileName}>
+              {fileName}
+            </span>
+            <button className="open-button" onClick={() => inputRef.current?.click()} type="button">
+              Open PDF
+            </button>
+          </div>
+        ) : null}
+        <input
+          ref={inputRef}
+          className="visually-hidden"
+          type="file"
+          accept="application/pdf,.pdf"
+          onChange={handleFileChange}
+        />
+      </header>
+
+      <section className="viewer-stage" aria-label="PDF viewer">
+        {pdf ? (
+          <PdfViewer pdf={pdf} onMetrics={handlePageMetrics} onError={handlePageError} />
+        ) : (
+          <div className={`empty-state${isDragging ? ' empty-state-active' : ''}`}>
+            <div className="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path d="M16 21V5m0 0-6 6m6-6 6 6" />
+                <path d="M7 19v7h18v-7" />
+              </svg>
+            </div>
+            <h1>{isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}</h1>
+            <p>or</p>
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={isLoading}
+            >
+              Choose a file
+            </button>
+            {error ? (
+              <p className="error-message" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        )}
+        {pdf ? <PerformanceHud {...pageMetrics} fps={fps} /> : null}
+        {pdf && error ? (
+          <div className="viewer-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+      </section>
+    </main>
+  );
+}
