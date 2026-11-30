@@ -244,6 +244,7 @@ body {
 }
 
 .pdf-page-canvas {
+  will-change: transform;
   position: absolute;
   z-index: 0;
   inset: 0;
