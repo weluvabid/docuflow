@@ -38,7 +38,8 @@ jobs:
 
   browser-e2e:
     name: Cross-browser end-to-end tests
-    runs-on: ubuntu-latest
+    # Playwright 1.60 does not provide browser builds/dependency support for Ubuntu 26.04 yet.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
