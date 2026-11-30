@@ -96,3 +96,28 @@ test('keeps the skip link visually hidden until keyboard focus', async ({ page }
   await skipLink.focus();
   await expect(skipLink).toBeVisible();
 });
+
+test('supports document and page keyboard shortcuts', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'keyboard-shortcuts.pdf',
+    mimeType: 'application/pdf',
+    buffer: createMultipagePdfFixture(24),
+  });
+
+  const pages = page.getByRole('region', { name: 'Document pages' });
+  const status = page.getByRole('status');
+
+  await pages.focus();
+  await page.keyboard.press('n');
+  await expect(status).toHaveText('Page 2 of 24');
+
+  await page.keyboard.press('p');
+  await expect(status).toHaveText('Page 1 of 24');
+
+  await page.keyboard.press('g');
+  await expect(page.getByRole('spinbutton', { name: 'Go to page' })).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Open a document' })).toBeVisible();
+});

@@ -35,6 +35,31 @@ export default function App() {
   }, [passwordRequest]);
 
   useEffect(() => {
+    if (!pdf) {
+      return;
+    }
+
+    const handleCloseShortcut = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Escape' ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      closeDocument();
+    };
+
+    document.addEventListener('keydown', handleCloseShortcut);
+
+    return () => document.removeEventListener('keydown', handleCloseShortcut);
+  }, [closeDocument, pdf]);
+
+  useEffect(() => {
     resetMetrics();
   }, [pdf, resetMetrics]);
 
@@ -285,7 +310,7 @@ export default function App() {
                   <div className="mt-8 flex w-full max-w-md flex-col items-center gap-3 border-t border-stone-200/80 pt-5">
                     <p className="text-xs text-stone-500">Or try a sample document</p>
                     <div className="flex flex-wrap justify-center gap-2">
-                      {['1k pages', '2k pages', '5k pages', '100k pages'].map((sample) => (
+                      {['10 MB', '100 MB', '500 MB', '1 GB'].map((sample) => (
                         <span
                           key={sample}
                           className="rounded-full border border-stone-200 bg-white/80 px-3.5 py-2 text-xs text-stone-600"

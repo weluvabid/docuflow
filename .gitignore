@@ -9,6 +9,7 @@ build/
 target/
 coverage/
 benchmark-fixtures/
+samples/*.pdf
 out/
 playwright-report/
 test-results/

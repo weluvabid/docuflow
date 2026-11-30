@@ -275,6 +275,47 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     [currentPage, navigateToPage, pdf.numPages],
   );
 
+  useEffect(() => {
+    const handleViewerShortcuts = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+
+      const target = event.target;
+
+      if (
+        target instanceof HTMLElement &&
+        target.closest(
+          'input, textarea, select, button, a, [contenteditable="true"], [role="textbox"]',
+        )
+      ) {
+        return;
+      }
+
+      if (window.getSelection()?.toString()) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+
+      if (key === 'g') {
+        event.preventDefault();
+        pageInputRef.current?.focus();
+        pageInputRef.current?.select();
+      } else if (key === 'n' && currentPage < pdf.numPages) {
+        event.preventDefault();
+        navigateToPage(currentPage + 1);
+      } else if (key === 'p' && currentPage > 1) {
+        event.preventDefault();
+        navigateToPage(currentPage - 1);
+      }
+    };
+
+    document.addEventListener('keydown', handleViewerShortcuts);
+
+    return () => document.removeEventListener('keydown', handleViewerShortcuts);
+  }, [currentPage, navigateToPage, pdf.numPages]);
+
   const handleScrollbarKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       let target: number | null = null;
@@ -314,7 +355,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     id: 'pdf-pages',
     role: 'region' as const,
     'aria-label': 'Document pages',
-    'aria-keyshortcuts': 'PageDown PageUp Home End',
+    'aria-keyshortcuts': 'PageDown PageUp Home End N P G',
     // The scroll region is intentionally keyboard-focusable for PageUp/PageDown.
     tabIndex: 0,
   };
