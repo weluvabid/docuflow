@@ -308,17 +308,24 @@ export default function App() {
                   ) : null}
 
                   <div className="mt-8 flex w-full max-w-md flex-col items-center gap-3 border-t border-stone-200/80 pt-5">
-                    <p className="text-xs text-stone-500">Or try a sample document</p>
+                    <p className="text-xs text-stone-500">Download a sample fixture to try</p>
                     <div className="flex flex-wrap justify-center gap-2">
-                      {['10 MB', '100 MB', '500 MB', '1 GB'].map((sample) => (
-                        <span
-                          key={sample}
-                          className="rounded-full border border-stone-200 bg-white/80 px-3.5 py-2 text-xs text-stone-600"
-                          aria-label={`${sample} sample PDF coming soon`}
-                          title="Sample PDFs coming soon"
+                      {[
+                        { label: '10 MB', file: 'docuflow-10mb.pdf' },
+                        { label: '100 MB', file: 'docuflow-100mb.pdf' },
+                        { label: '500 MB', file: 'docuflow-500mb.pdf' },
+                        { label: '1 GB', file: 'docuflow-1000mb.pdf' },
+                      ].map(({ label, file }) => (
+                        <a
+                          key={label}
+                          href={`https://github.com/weluvabid/docuflow/releases/download/v1.0.0/${file}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full border border-stone-200 bg-white/80 px-3.5 py-2 text-xs text-stone-600 transition-colors hover:border-stone-400 hover:bg-white hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700"
+                          aria-label={`Download ${label} sample PDF`}
                         >
-                          {sample}
-                        </span>
+                          {label}
+                        </a>
                       ))}
                     </div>
                   </div>
