@@ -4,14 +4,18 @@ export interface PerformanceHudProps {
   fps: number;
   renderedPages: number;
   canvasMemoryBytes: number;
+  renderP95Ms: number;
   activeRenders: number;
+  queuedRenders: number;
 }
 
 export function PerformanceHud({
   fps,
   renderedPages,
   canvasMemoryBytes,
+  renderP95Ms,
   activeRenders,
+  queuedRenders,
 }: PerformanceHudProps) {
   return (
     <aside className="performance-hud" aria-label="Rendering performance">
@@ -22,19 +26,27 @@ export function PerformanceHud({
       <dl className="hud-metrics">
         <div>
           <dt>FPS</dt>
-          <dd>{fps}</dd>
+          <dd data-metric="fps">{fps}</dd>
         </div>
         <div>
           <dt>Rendered pages</dt>
-          <dd>{renderedPages}</dd>
+          <dd data-metric="rendered-pages">{renderedPages}</dd>
         </div>
         <div>
           <dt>Canvas memory</dt>
-          <dd>{formatBytes(canvasMemoryBytes)}</dd>
+          <dd data-metric="canvas-memory">{formatBytes(canvasMemoryBytes)}</dd>
+        </div>
+        <div>
+          <dt>Render p95</dt>
+          <dd data-metric="render-p95">{renderP95Ms.toFixed(1)} ms</dd>
         </div>
         <div>
           <dt>Active renders</dt>
-          <dd>{activeRenders}</dd>
+          <dd data-metric="active-renders">{activeRenders}</dd>
+        </div>
+        <div>
+          <dt>Queued renders</dt>
+          <dd data-metric="queued-renders">{queuedRenders}</dd>
         </div>
       </dl>
     </aside>

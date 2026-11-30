@@ -4,6 +4,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { PerformanceHud } from '../components/metrics/PerformanceHud';
 import type { PageRenderMetric } from '../components/viewer/PdfPage';
 import { PdfViewer } from '../components/viewer/PdfViewer';
+import type { SchedulerSnapshot } from '../engine/scheduling/RenderScheduler';
 import { pdfjs } from '../lib/pdf';
 
 function getErrorMessage(error: unknown): string {
@@ -15,6 +16,7 @@ export default function App() {
   const loadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const loadSequenceRef = useRef(0);
   const pageMetricsRef = useRef(new Map<number, PageRenderMetric>());
+  const renderDurationsRef = useRef<number[]>([]);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [fileName, setFileName] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -24,7 +26,11 @@ export default function App() {
   const [pageMetrics, setPageMetrics] = useState({
     renderedPages: 0,
     canvasMemoryBytes: 0,
-    activeRenders: 0,
+    renderP95Ms: 0,
+  });
+  const [schedulerMetrics, setSchedulerMetrics] = useState<SchedulerSnapshot>({
+    active: 0,
+    queued: 0,
   });
 
   const loadFile = useCallback(async (file: File) => {
@@ -43,7 +49,9 @@ export default function App() {
     setIsLoading(true);
     setPdf(null);
     pageMetricsRef.current.clear();
-    setPageMetrics({ renderedPages: 0, canvasMemoryBytes: 0, activeRenders: 0 });
+    renderDurationsRef.current = [];
+    setPageMetrics({ renderedPages: 0, canvasMemoryBytes: 0, renderP95Ms: 0 });
+    setSchedulerMetrics({ active: 0, queued: 0 });
 
     try {
       await previousTask?.destroy();
@@ -100,13 +108,23 @@ export default function App() {
   const handlePageMetrics = useCallback((pageNumber: number, metric: PageRenderMetric | null) => {
     if (metric) {
       pageMetricsRef.current.set(pageNumber, metric);
+
+      if (metric.renderDurationMs !== undefined) {
+        renderDurationsRef.current.push(metric.renderDurationMs);
+
+        if (renderDurationsRef.current.length > 200) {
+          renderDurationsRef.current.shift();
+        }
+      }
     } else {
       pageMetricsRef.current.delete(pageNumber);
     }
 
     let renderedPages = 0;
     let canvasMemoryBytes = 0;
-    let activeRenders = 0;
+    const sortedDurations = [...renderDurationsRef.current].sort((left, right) => left - right);
+    const p95Index = Math.max(0, Math.ceil(sortedDurations.length * 0.95) - 1);
+    const renderP95Ms = sortedDurations[p95Index] ?? 0;
 
     for (const entry of pageMetricsRef.current.values()) {
       if (entry.canvasBytes > 0) {
@@ -114,13 +132,13 @@ export default function App() {
       }
 
       canvasMemoryBytes += entry.canvasBytes;
-
-      if (entry.isRendering) {
-        activeRenders += 1;
-      }
     }
 
-    setPageMetrics({ renderedPages, canvasMemoryBytes, activeRenders });
+    setPageMetrics({ renderedPages, canvasMemoryBytes, renderP95Ms });
+  }, []);
+
+  const handleSchedulerMetrics = useCallback((metrics: SchedulerSnapshot) => {
+    setSchedulerMetrics(metrics);
   }, []);
 
   const handlePageError = useCallback((pageError: Error) => {
@@ -207,7 +225,12 @@ export default function App() {
 
       <section className="viewer-stage" aria-label="PDF viewer">
         {pdf ? (
-          <PdfViewer pdf={pdf} onMetrics={handlePageMetrics} onError={handlePageError} />
+          <PdfViewer
+            pdf={pdf}
+            onMetrics={handlePageMetrics}
+            onSchedulerMetrics={handleSchedulerMetrics}
+            onError={handlePageError}
+          />
         ) : (
           <div className={`empty-state${isDragging ? ' empty-state-active' : ''}`}>
             <div className="upload-icon" aria-hidden="true">
@@ -233,7 +256,14 @@ export default function App() {
             ) : null}
           </div>
         )}
-        {pdf ? <PerformanceHud {...pageMetrics} fps={fps} /> : null}
+        {pdf ? (
+          <PerformanceHud
+            {...pageMetrics}
+            fps={fps}
+            activeRenders={schedulerMetrics.active}
+            queuedRenders={schedulerMetrics.queued}
+          />
+        ) : null}
         {pdf && error ? (
           <div className="viewer-error" role="alert">
             {error}

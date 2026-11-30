@@ -1,19 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { RenderScheduler } from '../../engine/scheduling/RenderScheduler';
+import type { SchedulerSnapshot } from '../../engine/scheduling/RenderScheduler';
 import { PdfPage } from './PdfPage';
 import type { PageRenderMetric } from './PdfPage';
 
 interface PdfViewerProps {
   pdf: PDFDocumentProxy;
   onMetrics: (pageNumber: number, metric: PageRenderMetric | null) => void;
+  onSchedulerMetrics: (metrics: SchedulerSnapshot) => void;
   onError: (error: Error) => void;
 }
 
-export function PdfViewer({ pdf, onMetrics, onError }: PdfViewerProps) {
+export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfViewerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pageRatio, setPageRatio] = useState(0.773);
   const [viewportWidth, setViewportWidth] = useState(0);
+  const previousScrollOffsetRef = useRef(0);
+  const scrollDirectionRef = useRef(1);
+  const scheduler = useMemo(
+    () => new RenderScheduler(3, onSchedulerMetrics, onError),
+    [onError, onSchedulerMetrics],
+  );
 
   useEffect(() => {
     let active = true;
@@ -56,6 +65,8 @@ export function PdfViewer({ pdf, onMetrics, onError }: PdfViewerProps) {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => () => scheduler.dispose(), [scheduler]);
+
   const estimateSize = useCallback(() => {
     const pageWidth = Math.min(Math.max(viewportWidth - 48, 320), 960);
 
@@ -70,10 +81,20 @@ export function PdfViewer({ pdf, onMetrics, onError }: PdfViewerProps) {
     overscan: 3,
     gap: 24,
     getItemKey: (index) => index + 1,
+    onChange: (instance) => {
+      const nextOffset = instance.scrollOffset ?? 0;
+
+      if (nextOffset !== previousScrollOffsetRef.current) {
+        scrollDirectionRef.current = nextOffset > previousScrollOffsetRef.current ? 1 : -1;
+        previousScrollOffsetRef.current = nextOffset;
+      }
+    },
   });
 
   const virtualItems = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
+  const scrollOffset = virtualizer.scrollOffset ?? 0;
+  const viewportHeight = scrollRef.current?.clientHeight ?? 0;
 
   return (
     <div className="viewer-scrollport" ref={scrollRef}>
@@ -91,7 +112,17 @@ export function PdfViewer({ pdf, onMetrics, onError }: PdfViewerProps) {
             <PdfPage
               pdf={pdf}
               pageNumber={virtualItem.index + 1}
+              priority={
+                virtualItem.start < scrollOffset + viewportHeight && virtualItem.end > scrollOffset
+                  ? 0
+                  : Math.abs(virtualItem.start - scrollOffset) +
+                    ((scrollDirectionRef.current > 0 && virtualItem.start < scrollOffset) ||
+                    (scrollDirectionRef.current < 0 && virtualItem.start > scrollOffset)
+                      ? viewportHeight * 2
+                      : 0)
+              }
               placeholderRatio={pageRatio}
+              scheduler={scheduler}
               onMetrics={onMetrics}
               onError={onError}
             />

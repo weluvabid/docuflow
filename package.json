@@ -20,6 +20,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "benchmark:fixtures": "node scripts/generate-fixtures.mjs",
+    "benchmark": "playwright test tests/e2e/performance.spec.ts --project=chromium",
     "check": "pnpm lint && pnpm typecheck && pnpm format:check && pnpm test",
     "precommit": "pnpm check",
     "prepare": "sh ./scripts/install-hooks.sh"
@@ -32,7 +34,7 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.1",
-    "@playwright/test": "1.57.0",
+    "@playwright/test": "1.60.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.0.0",
     "@types/react": "19.2.7",

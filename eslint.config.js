@@ -78,7 +78,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ['vite.config.ts', 'vitest.config.ts', 'playwright.config.ts', 'eslint.config.js'],
+    files: [
+      'vite.config.ts',
+      'vitest.config.ts',
+      'playwright.config.ts',
+      'eslint.config.js',
+      'scripts/**/*.{js,mjs,cjs}',
+    ],
     languageOptions: {
       globals: { ...globals.node },
     },
@@ -87,6 +93,12 @@ export default tseslint.config(
     files: ['src/**/*.{js,jsx,ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },
+    },
+  },
+  {
+    files: ['tests/e2e/**/*.{js,mjs,cjs,ts,mts,cts}'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
   {

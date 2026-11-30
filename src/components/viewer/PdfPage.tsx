@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
+import type { RenderScheduler } from '../../engine/scheduling/RenderScheduler';
 
 export interface PageRenderMetric {
   canvasBytes: number;
-  isRendering: boolean;
+  renderDurationMs?: number;
 }
 
 interface PdfPageProps {
   pdf: PDFDocumentProxy;
   pageNumber: number;
+  priority: number;
   placeholderRatio: number;
+  scheduler: RenderScheduler;
   onMetrics: (pageNumber: number, metric: PageRenderMetric | null) => void;
   onError: (error: Error) => void;
 }
@@ -18,9 +21,18 @@ function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error('Unable to render this page.');
 }
 
-export function PdfPage({ pdf, pageNumber, placeholderRatio, onMetrics, onError }: PdfPageProps) {
+export function PdfPage({
+  pdf,
+  pageNumber,
+  priority,
+  placeholderRatio,
+  scheduler,
+  onMetrics,
+  onError,
+}: PdfPageProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const scheduledTaskRef = useRef<ReturnType<RenderScheduler['schedule']> | null>(null);
   const [shellWidth, setShellWidth] = useState(0);
   const [pageRatio, setPageRatio] = useState(placeholderRatio);
 
@@ -43,24 +55,29 @@ export function PdfPage({ pdf, pageNumber, placeholderRatio, onMetrics, onError 
   }, []);
 
   useEffect(() => {
+    scheduledTaskRef.current?.updatePriority(priority);
+  }, [priority]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
 
     if (!canvas || shellWidth <= 0) {
       return;
     }
 
-    let cancelled = false;
-    let renderFinished = false;
-    let renderTask: RenderTask | undefined;
     let page: PDFPageProxy | undefined;
+    let renderTask: RenderTask | undefined;
+    let renderSettled = false;
 
-    onMetrics(pageNumber, { canvasBytes: 0, isRendering: true });
+    onMetrics(pageNumber, { canvasBytes: 0 });
 
-    const render = async () => {
+    const scheduledTask = scheduler.schedule(pageNumber, priority, async (signal) => {
+      const startedAt = performance.now();
+
       try {
         page = await pdf.getPage(pageNumber);
 
-        if (cancelled) {
+        if (signal.aborted) {
           return;
         }
 
@@ -96,53 +113,55 @@ export function PdfPage({ pdf, pageNumber, placeholderRatio, onMetrics, onError 
         };
 
         renderTask = page.render(renderParameters);
-        await renderTask.promise;
+        const cancelRender = () => renderTask?.cancel();
 
-        if (!cancelled) {
+        signal.addEventListener('abort', cancelRender, { once: true });
+
+        try {
+          await renderTask.promise;
+        } finally {
+          signal.removeEventListener('abort', cancelRender);
+        }
+
+        if (!signal.aborted) {
           canvas.style.opacity = '1';
           onMetrics(pageNumber, {
             canvasBytes: canvasWidth * canvasHeight * 4,
-            isRendering: false,
+            renderDurationMs: performance.now() - startedAt,
           });
         }
       } catch (error) {
-        if (!cancelled) {
-          onMetrics(pageNumber, { canvasBytes: 0, isRendering: false });
+        if (!signal.aborted) {
+          onMetrics(pageNumber, { canvasBytes: 0 });
           onError(toError(error));
         }
       } finally {
-        renderFinished = true;
+        renderSettled = true;
 
-        if (cancelled) {
+        if (signal.aborted) {
           page?.cleanup();
         }
       }
-    };
+    });
 
-    render().catch((error: unknown) => onError(toError(error)));
+    scheduledTaskRef.current = scheduledTask;
 
     return () => {
-      cancelled = true;
+      scheduledTask.cancel();
+      scheduledTaskRef.current = null;
 
-      if (renderFinished) {
+      if (renderSettled) {
         page?.cleanup();
-      } else {
-        renderTask?.cancel();
       }
 
       onMetrics(pageNumber, null);
     };
-  }, [onError, onMetrics, pageNumber, pdf, shellWidth]);
+  }, [onError, onMetrics, pageNumber, pdf, scheduler, shellWidth]);
 
   return (
     <div className="pdf-page-shell" ref={shellRef}>
       <div className="page-skeleton" style={{ aspectRatio: `${pageRatio}` }} />
-      <canvas
-        key={shellWidth}
-        ref={canvasRef}
-        className="pdf-page-canvas"
-        aria-label={`Page ${pageNumber}`}
-      />
+      <canvas ref={canvasRef} className="pdf-page-canvas" aria-label={`Page ${pageNumber}`} />
     </div>
   );
 }
