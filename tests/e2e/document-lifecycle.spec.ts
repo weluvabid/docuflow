@@ -91,7 +91,7 @@ test('prompts for a password and recovers from an incorrect password', async ({ 
     buffer: createPasswordProtectedPdfFixture('secret'),
   });
 
-  const passwordInput = page.getByLabel('PDF password');
+  const passwordInput = page.getByLabel('Password');
 
   await expect(passwordInput).toBeVisible();
   await passwordInput.fill('incorrect');
@@ -115,7 +115,7 @@ test('releases a pending password request when cancelled and accepts another doc
     buffer: createPasswordProtectedPdfFixture('secret'),
   });
 
-  await expect(page.getByLabel('PDF password')).toBeVisible();
+  await expect(page.getByLabel('Password')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByTestId('pdf-load-error')).toHaveText('Password entry cancelled.');
   await openPdf(page, 'after-password-cancel.pdf');

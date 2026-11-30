@@ -47,6 +47,24 @@ button {
   background: #f5f5f4;
 }
 
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  transform: translateY(-160%);
+  border-radius: 6px;
+  background: #252524;
+  padding: 10px 12px;
+  color: #fff;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 .app-header {
   z-index: 2;
   display: flex;
@@ -99,7 +117,7 @@ button {
 .document-name {
   overflow: hidden;
   max-width: min(40vw, 420px);
-  color: #777773;
+  color: #666661;
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -162,6 +180,15 @@ button {
   overscroll-behavior: contain;
   scrollbar-color: #c7c7c3 transparent;
   scrollbar-width: thin;
+}
+
+:focus-visible {
+  outline: 2px solid #315efb;
+  outline-offset: 3px;
+}
+
+.viewer-scrollport:focus-visible {
+  outline-offset: -3px;
 }
 
 .virtual-document {
@@ -245,7 +272,7 @@ button {
 
 .empty-state p {
   margin: 10px 0;
-  color: #92928d;
+  color: #666661;
   font-size: 12px;
 }
 
@@ -381,6 +408,17 @@ button {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @media (max-width: 640px) {

@@ -20,7 +20,7 @@ export function PerformanceHud({
   return (
     <aside className="performance-hud" aria-label="Rendering performance">
       <div className="hud-heading">
-        <span className="hud-indicator" />
+        <span className="hud-indicator" aria-hidden="true" />
         <span>Performance</span>
       </div>
       <dl className="hud-metrics">

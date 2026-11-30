@@ -75,6 +75,32 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const element = scrollRef.current;
+
+      if (
+        !element ||
+        document.activeElement !== element ||
+        (event.key !== 'Home' && event.key !== 'End')
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      element.scrollTo({
+        top: event.key === 'Home' ? 0 : element.scrollHeight - element.clientHeight,
+        behavior: 'auto',
+      });
+    };
+
+    // Capture at the document level so browser-specific focus/event retargeting
+    // cannot bypass the scroll region's Home/End handling.
+    document.addEventListener('keydown', handleKeyDown, true);
+
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
+  }, []);
+
   const estimateSize = useCallback(() => {
     const pageWidth = Math.min(Math.max(viewportWidth - 48, 320), 960);
 
@@ -103,44 +129,67 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
   const totalSize = virtualizer.getTotalSize();
   const scrollOffset = virtualizer.scrollOffset ?? 0;
   const viewportHeight = scrollRef.current?.clientHeight ?? 0;
+  // Announce the page occupying the viewport's visual center, not merely the
+  // first partially visible page. This remains stable across browser scroll models.
+  const readingOffset = scrollOffset + viewportHeight / 2;
+  const currentItem =
+    virtualItems.find((item) => item.start <= readingOffset && item.end > readingOffset) ??
+    // The viewport center can land in the gap between two pages. In that case,
+    // announce the next page rather than incorrectly falling back to page one.
+    virtualItems.find((item) => item.end > readingOffset) ??
+    virtualItems.at(-1);
+  const currentPage = currentItem ? currentItem.index + 1 : 1;
 
-  if (!scheduler) {
-    return <div className="viewer-scrollport" ref={scrollRef} />;
-  }
+  const scrollportProps = {
+    id: 'pdf-pages',
+    role: 'region' as const,
+    'aria-label': 'Document pages',
+    'aria-keyshortcuts': 'PageDown PageUp Home End',
+    // The scroll region is intentionally keyboard-focusable for PageUp/PageDown.
+    tabIndex: 0,
+  };
 
   return (
-    <div className="viewer-scrollport" ref={scrollRef}>
-      <div className="virtual-document" style={{ height: `${totalSize}px` }}>
-        {virtualItems.map((virtualItem) => (
-          <div
-            key={virtualItem.key}
-            className="virtual-row"
-            data-index={virtualItem.index}
-            ref={virtualizer.measureElement}
-            style={{
-              transform: `translateY(${virtualItem.start}px)`,
-            }}
-          >
-            <PdfPage
-              pdf={pdf}
-              pageNumber={virtualItem.index + 1}
-              priority={
-                virtualItem.start < scrollOffset + viewportHeight && virtualItem.end > scrollOffset
-                  ? 0
-                  : Math.abs(virtualItem.start - scrollOffset) +
-                    ((scrollDirectionRef.current > 0 && virtualItem.start < scrollOffset) ||
-                    (scrollDirectionRef.current < 0 && virtualItem.start > scrollOffset)
-                      ? viewportHeight * 2
-                      : 0)
-              }
-              placeholderRatio={pageRatio}
-              scheduler={scheduler}
-              onMetrics={onMetrics}
-              onError={onError}
-            />
+    <div className="viewer-scrollport" {...scrollportProps} ref={scrollRef}>
+      {scheduler ? (
+        <>
+          <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+            Page {currentPage} of {pdf.numPages}
+          </span>
+          <div className="virtual-document" style={{ height: `${totalSize}px` }}>
+            {virtualItems.map((virtualItem) => (
+              <div
+                key={virtualItem.key}
+                className="virtual-row"
+                data-index={virtualItem.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  transform: `translateY(${virtualItem.start}px)`,
+                }}
+              >
+                <PdfPage
+                  pdf={pdf}
+                  pageNumber={virtualItem.index + 1}
+                  priority={
+                    virtualItem.start < scrollOffset + viewportHeight &&
+                    virtualItem.end > scrollOffset
+                      ? 0
+                      : Math.abs(virtualItem.start - scrollOffset) +
+                        ((scrollDirectionRef.current > 0 && virtualItem.start < scrollOffset) ||
+                        (scrollDirectionRef.current < 0 && virtualItem.start > scrollOffset)
+                          ? viewportHeight * 2
+                          : 0)
+                  }
+                  placeholderRatio={pageRatio}
+                  scheduler={scheduler}
+                  onMetrics={onMetrics}
+                  onError={onError}
+                />
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </>
+      ) : null}
     </div>
   );
 }

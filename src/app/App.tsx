@@ -38,6 +38,7 @@ interface PasswordRequest {
 
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
   const loadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const pendingDestroyRef = useRef<Promise<void> | null>(null);
   const loadSequenceRef = useRef(0);
@@ -132,6 +133,12 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (passwordRequest) {
+      passwordInputRef.current?.focus();
+    }
+  }, [passwordRequest]);
+
   const handlePasswordSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -139,9 +146,13 @@ export default function App() {
       return;
     }
 
-    passwordRequest.updatePassword(password);
-    setPassword('');
+    const request = passwordRequest;
+
+    // Clear the old prompt before PDF.js can synchronously request a retry.
+    // The retry callback must win the state update ordering and remain visible.
     setPasswordRequest(null);
+    setPassword('');
+    request.updatePassword(password);
   };
 
   const cancelPasswordEntry = () => {
@@ -271,7 +282,7 @@ export default function App() {
   );
 
   return (
-    <main
+    <div
       className="app-shell"
       onDragEnter={(event) => {
         event.preventDefault();
@@ -287,6 +298,11 @@ export default function App() {
       }}
       onDrop={handleDrop}
     >
+      {pdf ? (
+        <a className="skip-link" href="#pdf-pages">
+          Skip to PDF pages
+        </a>
+      ) : null}
       <header className="app-header">
         <div className="brand-lockup">
           <span className="brand-mark" aria-hidden="true">
@@ -302,21 +318,33 @@ export default function App() {
             <span className="document-name" title={fileName}>
               {fileName}
             </span>
-            <button className="open-button" onClick={() => inputRef.current?.click()} type="button">
+            <button
+              className="open-button"
+              type="button"
+              aria-controls="pdf-file-input"
+              onClick={() => inputRef.current?.click()}
+            >
               Open PDF
             </button>
           </div>
         ) : null}
         <input
           ref={inputRef}
+          id="pdf-file-input"
           className="visually-hidden"
           type="file"
+          aria-hidden="true"
+          tabIndex={-1}
           accept="application/pdf,.pdf"
           onChange={handleFileChange}
         />
       </header>
 
-      <section className="viewer-stage" aria-label="PDF viewer">
+      <main
+        className="viewer-stage"
+        aria-label="PDF viewer"
+        aria-busy={isLoading && !passwordRequest}
+      >
         {pdf ? (
           <PdfViewer
             pdf={pdf}
@@ -329,15 +357,17 @@ export default function App() {
             {passwordRequest ? (
               <form className="password-prompt" onSubmit={handlePasswordSubmit}>
                 <h1>Unlock this PDF</h1>
-                <p role="status">
+                <p id="password-help" role="status" aria-live="polite">
                   {passwordRequest.reason === 2
                     ? 'Incorrect password. Try again.'
                     : 'This document requires a password.'}
                 </p>
                 <label htmlFor="pdf-password">Password</label>
                 <input
+                  ref={passwordInputRef}
                   id="pdf-password"
-                  aria-label="PDF password"
+                  aria-describedby="password-help"
+                  aria-invalid={passwordRequest.reason === 2}
                   autoComplete="current-password"
                   type="password"
                   value={password}
@@ -367,6 +397,7 @@ export default function App() {
                 <button
                   className="primary-button"
                   type="button"
+                  aria-controls="pdf-file-input"
                   onClick={() => inputRef.current?.click()}
                   disabled={isLoading}
                 >
@@ -394,7 +425,7 @@ export default function App() {
             {error}
           </div>
         ) : null}
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

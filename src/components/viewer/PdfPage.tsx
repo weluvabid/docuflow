@@ -184,8 +184,13 @@ export function PdfPage({
 
   return (
     <div className="pdf-page-shell" ref={shellRef}>
-      <div className="page-skeleton" style={{ aspectRatio: `${pageRatio}` }} />
-      <canvas ref={canvasRef} className="pdf-page-canvas" aria-label={`Page ${pageNumber}`} />
+      <div className="page-skeleton" style={{ aspectRatio: `${pageRatio}` }} aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className="pdf-page-canvas"
+        role="img"
+        aria-label={`Page ${pageNumber}`}
+      />
     </div>
   );
 }

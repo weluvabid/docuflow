@@ -1,0 +1,81 @@
+import { expect, test } from '@playwright/test';
+import {
+  createMultipagePdfFixture,
+  createPasswordProtectedPdfFixture,
+  createPdfFixture,
+} from './pdf-fixtures';
+
+test('exposes the upload surface and PDF pages through accessible landmarks', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByRole('main', { name: 'PDF viewer' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Drop a PDF to get started' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose a file' })).toBeVisible();
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'accessible.pdf',
+    mimeType: 'application/pdf',
+    buffer: createPdfFixture(),
+  });
+
+  const pages = page.getByRole('region', { name: 'Document pages' });
+
+  await expect(pages).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Page 1' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Page 1 of 1');
+
+  const skipLink = page.getByRole('link', { name: 'Skip to PDF pages' });
+
+  await skipLink.focus();
+  await skipLink.press('Enter');
+  await expect(pages).toBeFocused();
+});
+
+test('supports keyboard scrolling and announces the current document page', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'keyboard-navigation.pdf',
+    mimeType: 'application/pdf',
+    buffer: createMultipagePdfFixture(24),
+  });
+
+  const pages = page.getByRole('region', { name: 'Document pages' });
+
+  await expect(pages).toBeVisible();
+  await pages.focus();
+  await pages.press('PageDown');
+  await pages.press('PageDown');
+  await pages.press('PageDown');
+  await pages.press('PageDown');
+  await pages.press('PageDown');
+  await expect.poll(() => pages.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+  // End guarantees the viewport reaches the final page across browser-specific
+  // PageDown scroll increments, so the live-region assertion tests page tracking
+  // rather than a particular keyboard-scroll distance.
+  await pages.press('End');
+  await expect.poll(() => pages.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await expect(page.getByRole('status')).toHaveText('Page 24 of 24');
+
+  await pages.press('Home');
+  await expect.poll(() => pages.evaluate((element) => element.scrollTop)).toBe(0);
+  await expect(page.getByRole('status')).toHaveText('Page 1 of 24');
+});
+
+test('moves focus to the password field and exposes retry feedback', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'protected.pdf',
+    mimeType: 'application/pdf',
+    buffer: createPasswordProtectedPdfFixture('secret'),
+  });
+
+  const password = page.getByLabel('Password');
+
+  await expect(password).toBeFocused();
+  await password.fill('incorrect');
+  await page.getByRole('button', { name: 'Unlock PDF' }).click();
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('status')).toHaveText('Incorrect password. Try again.');
+});
