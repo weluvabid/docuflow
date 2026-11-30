@@ -1,20 +1,22 @@
 import { expect, test } from '@playwright/test';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const fixturePath = process.env.DOCUFLOW_FIXTURE;
+const fixturePath = resolve(
+  process.env.DOCUFLOW_FIXTURE ?? 'benchmark-fixtures/docuflow-01000-pages.pdf',
+);
 const durationMs = Number(process.env.DOCUFLOW_BENCHMARK_DURATION_MS ?? 10_000);
 
 test('records scrolling and rendering metrics for a PDF fixture', async ({ page }) => {
-  test.skip(!fixturePath, 'Set DOCUFLOW_FIXTURE to run the PDF rendering benchmark.');
-
-  if (!fixturePath) {
-    return;
-  }
+  test.skip(
+    !existsSync(fixturePath),
+    'Generate fixtures with `pnpm benchmark:fixtures` or set DOCUFLOW_FIXTURE.',
+  );
 
   await page.goto('/');
   const initialRenderStartedAt = Date.now();
 
-  await page.locator('input[type="file"]').setInputFiles(resolve(fixturePath));
+  await page.locator('input[type="file"]').setInputFiles(fixturePath);
   await expect(page.getByLabel('Rendering performance')).toBeVisible();
   await expect(page.locator('[data-metric="rendered-pages"]')).not.toHaveText('0');
   const firstPageRenderMs = Date.now() - initialRenderStartedAt;

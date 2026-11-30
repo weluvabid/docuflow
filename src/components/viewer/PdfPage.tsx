@@ -33,6 +33,7 @@ export function PdfPage({
   const shellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const scheduledTaskRef = useRef<ReturnType<RenderScheduler['schedule']> | null>(null);
+  const priorityRef = useRef(priority);
   const [shellWidth, setShellWidth] = useState(0);
   const [pageRatio, setPageRatio] = useState(placeholderRatio);
 
@@ -55,6 +56,7 @@ export function PdfPage({
   }, []);
 
   useEffect(() => {
+    priorityRef.current = priority;
     scheduledTaskRef.current?.updatePriority(priority);
   }, [priority]);
 
@@ -71,7 +73,7 @@ export function PdfPage({
 
     onMetrics(pageNumber, { canvasBytes: 0 });
 
-    const scheduledTask = scheduler.schedule(pageNumber, priority, async (signal) => {
+    const scheduledTask = scheduler.schedule(pageNumber, priorityRef.current, async (signal) => {
       const startedAt = performance.now();
 
       try {
