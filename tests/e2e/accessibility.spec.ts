@@ -91,10 +91,18 @@ test('keeps the skip link visually hidden until keyboard focus', async ({ page }
   const skipLink = page.getByRole('link', { name: 'Skip to PDF pages' });
 
   await expect(skipLink).toBeAttached();
-  await expect(skipLink).not.toBeVisible();
+
+  const hiddenBounds = await skipLink.boundingBox();
+
+  expect(hiddenBounds).not.toBeNull();
+  expect(
+    (hiddenBounds?.y ?? Number.POSITIVE_INFINITY) +
+      (hiddenBounds?.height ?? Number.POSITIVE_INFINITY),
+  ).toBeLessThanOrEqual(0);
 
   await skipLink.focus();
   await expect(skipLink).toBeVisible();
+  await expect(skipLink).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 });
 
 test('supports document and page keyboard shortcuts', async ({ page }) => {

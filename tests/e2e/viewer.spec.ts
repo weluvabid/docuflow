@@ -60,10 +60,7 @@ test('renders a selectable text layer over the PDF canvas', async ({ page }) => 
     throw new Error('Selectable PDF text has no layout bounds.');
   }
 
-  await page.mouse.move(bounds.x + 3, bounds.y + bounds.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + Math.min(bounds.width - 2, 145), bounds.y + bounds.height / 2);
-  await page.mouse.up();
+  await text.selectText();
 
   await expect
     .poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ''))

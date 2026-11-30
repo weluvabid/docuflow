@@ -45,6 +45,14 @@ body {
   overflow: hidden;
 }
 
+.skip-link {
+  transform: translateY(calc(-100% - 1rem));
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 .viewer-container {
   position: relative;
   width: 100%;

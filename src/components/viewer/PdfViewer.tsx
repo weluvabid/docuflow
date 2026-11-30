@@ -49,33 +49,6 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   const lastPageInWindow = Math.min(pdf.numPages, windowStartPage + MAX_WINDOW_PAGES);
   const windowPageCount = lastPageInWindow - windowStartPage;
 
-  const navigateToEdge = useCallback(
-    (edge: 'start' | 'end') => {
-      const nextStart = edge === 'start' ? 0 : Math.max(0, pdf.numPages - MAX_WINDOW_PAGES);
-
-      if (nextStart === windowStartPage) {
-        const element = scrollRef.current;
-
-        if (element) {
-          element.scrollTop = edge === 'start' ? 0 : element.scrollHeight;
-        }
-
-        return;
-      }
-
-      pendingLogicalPageRef.current = null;
-      pendingEdgeRef.current = edge;
-      setWindowStartPage(nextStart);
-    },
-    [pdf.numPages, windowStartPage],
-  );
-
-  useKeyboardScroll(
-    scrollRef,
-    () => navigateToEdge('start'),
-    () => navigateToEdge('end'),
-  );
-
   useEffect(
     () => () => {
       if (rebaseFrameRef.current !== null) {
@@ -210,6 +183,12 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
       setWindowStartPage(nextStart);
     },
     [pdf.numPages, virtualizer, windowStartPage],
+  );
+
+  useKeyboardScroll(
+    scrollRef,
+    () => navigateToPage(1),
+    () => navigateToPage(pdf.numPages),
   );
 
   const handleScrollbarPointerDown = useCallback(
