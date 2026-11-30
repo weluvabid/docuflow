@@ -1,137 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent, FormEvent } from 'react';
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { PerformanceHud } from '../components/metrics/PerformanceHud';
-import type { PageRenderMetric } from '../components/viewer/PdfPage';
+import { Button } from '../components/ui/Button';
 import { PdfViewer } from '../components/viewer/PdfViewer';
-import type { SchedulerSnapshot } from '../engine/scheduling/RenderScheduler';
-import { pdfjs } from '../lib/pdf';
-
-function getErrorMessage(error: unknown): string {
-  if (typeof error === 'object' && error !== null) {
-    if ('name' in error && error.name === 'PasswordException') {
-      return 'This PDF is password-protected. Enter its password to continue.';
-    }
-
-    if ('message' in error) {
-      const message = error.message;
-
-      if (typeof message === 'string' && message.trim()) {
-        return message;
-      }
-    }
-  }
-
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return typeof error === 'string' && error.trim()
-    ? error
-    : 'Unable to open this PDF. Check that the file is a valid, readable PDF.';
-}
-
-interface PasswordRequest {
-  updatePassword: (password: string) => void;
-  reason: number;
-}
+import { usePdfDocument } from '../hooks/usePdfDocument';
+import { useViewerMetrics } from '../hooks/useViewerMetrics';
+import { getErrorMessage } from '../lib/errors';
 
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
-  const loadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
-  const pendingDestroyRef = useRef<Promise<void> | null>(null);
-  const loadSequenceRef = useRef(0);
-  const pageMetricsRef = useRef(new Map<number, PageRenderMetric>());
-  const renderDurationsRef = useRef<number[]>([]);
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
-  const [fileName, setFileName] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [error, setError] = useState('');
-  const [passwordRequest, setPasswordRequest] = useState<PasswordRequest | null>(null);
-  const [password, setPassword] = useState('');
-  const [fps, setFps] = useState(0);
-  const [pageMetrics, setPageMetrics] = useState({
-    renderedPages: 0,
-    canvasMemoryBytes: 0,
-    renderP95Ms: 0,
-  });
-  const [schedulerMetrics, setSchedulerMetrics] = useState<SchedulerSnapshot>({
-    active: 0,
-    queued: 0,
-  });
-
-  const loadFile = useCallback(async (file: File) => {
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setError('Choose a PDF file.');
-
-      return;
-    }
-
-    const sequence = ++loadSequenceRef.current;
-    const previousTask = loadingTaskRef.current;
-    const pendingDestroy = pendingDestroyRef.current;
-
-    loadingTaskRef.current = null;
-
-    setError('');
-    setPasswordRequest(null);
-    setPassword('');
-    setIsLoading(true);
-    setPdf(null);
-    pageMetricsRef.current.clear();
-    renderDurationsRef.current = [];
-    setPageMetrics({ renderedPages: 0, canvasMemoryBytes: 0, renderP95Ms: 0 });
-    setSchedulerMetrics({ active: 0, queued: 0 });
-
-    try {
-      await Promise.all([previousTask?.destroy(), pendingDestroy]);
-
-      if (pendingDestroyRef.current === pendingDestroy) {
-        pendingDestroyRef.current = null;
-      }
-
-      if (sequence !== loadSequenceRef.current) {
-        return;
-      }
-
-      const data = new Uint8Array(await file.arrayBuffer());
-
-      if (sequence !== loadSequenceRef.current) {
-        return;
-      }
-
-      const loadingTask = pdfjs.getDocument({ data });
-
-      loadingTask.onPassword = (updatePassword: (password: string) => void, reason: number) => {
-        if (sequence === loadSequenceRef.current) {
-          setPasswordRequest({ updatePassword, reason });
-        }
-      };
-      loadingTaskRef.current = loadingTask;
-      const document = await loadingTask.promise;
-
-      if (sequence !== loadSequenceRef.current) {
-        await loadingTask.destroy();
-
-        return;
-      }
-
-      loadingTaskRef.current = loadingTask;
-      setPdf(document);
-      setFileName(file.name);
-    } catch (loadError) {
-      if (sequence === loadSequenceRef.current) {
-        setPasswordRequest(null);
-        setError(getErrorMessage(loadError));
-      }
-    } finally {
-      if (sequence === loadSequenceRef.current) {
-        setIsLoading(false);
-      }
-    }
-  }, []);
+  const {
+    pdf,
+    fileName,
+    isLoading,
+    error,
+    passwordRequest,
+    password,
+    setPassword,
+    loadFile,
+    submitPassword,
+    cancelPasswordEntry,
+    setError,
+  } = usePdfDocument();
+  const { pageMetrics, schedulerMetrics, fps, onPageMetrics, onSchedulerMetrics, resetMetrics } =
+    useViewerMetrics(pdf !== null);
 
   useEffect(() => {
     if (passwordRequest) {
@@ -139,47 +33,20 @@ export default function App() {
     }
   }, [passwordRequest]);
 
+  useEffect(() => {
+    resetMetrics();
+  }, [pdf, resetMetrics]);
+
+  const handlePageError = useCallback(
+    (pageError: Error) => {
+      setError(pageError.message);
+    },
+    [setError],
+  );
+
   const handlePasswordSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-
-    if (!passwordRequest) {
-      return;
-    }
-
-    const request = passwordRequest;
-
-    // Clear the old prompt before PDF.js can synchronously request a retry.
-    // The retry callback must win the state update ordering and remain visible.
-    setPasswordRequest(null);
-    setPassword('');
-    request.updatePassword(password);
-  };
-
-  const cancelPasswordEntry = () => {
-    loadSequenceRef.current += 1;
-
-    const loadingTask = loadingTaskRef.current;
-
-    loadingTaskRef.current = null;
-    setPasswordRequest(null);
-    setPassword('');
-    setIsLoading(false);
-    setError('Password entry cancelled.');
-
-    if (loadingTask) {
-      const destroyPromise = loadingTask.destroy();
-
-      pendingDestroyRef.current = destroyPromise;
-      void destroyPromise
-        .catch((destroyError: unknown) => {
-          console.error('Failed to release the password-protected PDF resources.', destroyError);
-        })
-        .finally(() => {
-          if (pendingDestroyRef.current === destroyPromise) {
-            pendingDestroyRef.current = null;
-          }
-        });
-    }
+    submitPassword();
   };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -191,7 +58,7 @@ export default function App() {
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLElement>) => {
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
 
@@ -202,136 +69,76 @@ export default function App() {
     }
   };
 
-  const handlePageMetrics = useCallback((pageNumber: number, metric: PageRenderMetric | null) => {
-    if (metric) {
-      pageMetricsRef.current.set(pageNumber, metric);
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(true);
+  };
 
-      if (metric.renderDurationMs !== undefined) {
-        renderDurationsRef.current.push(metric.renderDurationMs);
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget;
 
-        if (renderDurationsRef.current.length > 200) {
-          renderDurationsRef.current.shift();
-        }
-      }
-    } else {
-      pageMetricsRef.current.delete(pageNumber);
+    if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+      setIsDragging(false);
     }
-
-    let renderedPages = 0;
-    let canvasMemoryBytes = 0;
-    const sortedDurations = [...renderDurationsRef.current].sort((left, right) => left - right);
-    const p95Index = Math.max(0, Math.ceil(sortedDurations.length * 0.95) - 1);
-    const renderP95Ms = sortedDurations[p95Index] ?? 0;
-
-    for (const entry of pageMetricsRef.current.values()) {
-      if (entry.canvasBytes > 0) {
-        renderedPages += 1;
-      }
-
-      canvasMemoryBytes += entry.canvasBytes;
-    }
-
-    setPageMetrics({ renderedPages, canvasMemoryBytes, renderP95Ms });
-  }, []);
-
-  const handleSchedulerMetrics = useCallback((metrics: SchedulerSnapshot) => {
-    setSchedulerMetrics(metrics);
-  }, []);
-
-  const handlePageError = useCallback((pageError: Error) => {
-    setError(pageError.message);
-  }, []);
-
-  useEffect(() => {
-    let frameId = 0;
-    let frames = 0;
-    let lastSample = performance.now();
-
-    const measure = (now: number) => {
-      frames += 1;
-
-      if (now - lastSample >= 500) {
-        setFps(Math.round((frames * 1000) / (now - lastSample)));
-        frames = 0;
-        lastSample = now;
-      }
-
-      frameId = requestAnimationFrame(measure);
-    };
-
-    frameId = requestAnimationFrame(measure);
-
-    return () => cancelAnimationFrame(frameId);
-  }, []);
-
-  useEffect(
-    () => () => {
-      loadSequenceRef.current += 1;
-
-      const loadingTask = loadingTaskRef.current;
-
-      loadingTaskRef.current = null;
-
-      const destroyPromise = loadingTask?.destroy() ?? pendingDestroyRef.current;
-
-      destroyPromise?.catch((destroyError: unknown) => {
-        console.error('Failed to release the PDF document resources.', destroyError);
-      });
-    },
-    [],
-  );
+  };
 
   return (
     <div
-      className="app-shell"
-      onDragEnter={(event) => {
-        event.preventDefault();
-        setIsDragging(true);
-      }}
+      className="flex h-full w-full flex-col bg-stone-100"
+      onDragEnter={handleDragEnter}
       onDragOver={(event) => event.preventDefault()}
-      onDragLeave={(event) => {
-        const nextTarget = event.relatedTarget;
-
-        if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
-          setIsDragging(false);
-        }
-      }}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {pdf ? (
-        <a className="skip-link" href="#pdf-pages">
+        <a
+          className="fixed left-2 top-2 z-20 -translate-y-full rounded-md bg-stone-800 px-3 py-2 text-sm text-white no-underline focus:translate-y-0"
+          href="#pdf-pages"
+        >
           Skip to PDF pages
         </a>
       ) : null}
-      <header className="app-header">
-        <div className="brand-lockup">
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 20 20" fill="none">
+
+      <header className="z-10 flex h-14.5 shrink-0 items-center justify-between border-b border-stone-200 bg-stone-50/95 px-6 max-sm:h-13 max-sm:px-3.5">
+        <div className="flex items-center gap-2.5 text-sm font-semibold tracking-tight">
+          <span
+            className="grid size-7 place-items-center rounded-md bg-stone-800 text-white"
+            aria-hidden="true"
+          >
+            <svg
+              className="size-[17px] stroke-current stroke-[1.4] [stroke-linecap:round] [stroke-linejoin:round]"
+              viewBox="0 0 20 20"
+              fill="none"
+            >
               <path d="M5 2.75h6.1L15.5 7v10.25H5V2.75Z" />
               <path d="M11 2.75V7h4.5M7.75 10h5.5M7.75 13h5.5" />
             </svg>
           </span>
           <span>DocuFlow</span>
         </div>
+
         {pdf ? (
-          <div className="document-actions">
-            <span className="document-name" title={fileName}>
+          <div className="flex min-w-0 items-center gap-4 max-sm:gap-2">
+            <span
+              className="document-name max-w-[min(40vw,420px)] truncate text-xs text-stone-500 max-sm:max-w-[34vw]"
+              title={fileName}
+            >
               {fileName}
             </span>
-            <button
-              className="open-button"
+            <Button
               type="button"
               aria-controls="pdf-file-input"
               onClick={() => inputRef.current?.click()}
             >
               Open PDF
-            </button>
+            </Button>
           </div>
         ) : null}
+
         <input
           ref={inputRef}
           id="pdf-file-input"
-          className="visually-hidden"
+          className="sr-only"
           type="file"
           aria-hidden="true"
           tabIndex={-1}
@@ -341,30 +148,43 @@ export default function App() {
       </header>
 
       <main
-        className="viewer-stage"
+        className="relative min-h-0 flex-1 overflow-hidden"
         aria-label="PDF viewer"
         aria-busy={isLoading && !passwordRequest}
       >
         {pdf ? (
           <PdfViewer
             pdf={pdf}
-            onMetrics={handlePageMetrics}
-            onSchedulerMetrics={handleSchedulerMetrics}
+            onMetrics={onPageMetrics}
+            onSchedulerMetrics={onSchedulerMetrics}
             onError={handlePageError}
           />
         ) : (
-          <div className={`empty-state${isDragging ? ' empty-state-active' : ''}`}>
+          <div className="flex size-full flex-col items-center justify-center p-6 text-center">
             {passwordRequest ? (
-              <form className="password-prompt" onSubmit={handlePasswordSubmit}>
-                <h1>Unlock this PDF</h1>
-                <p id="password-help" role="status" aria-live="polite">
+              <form
+                className="flex w-full max-w-80 flex-col items-stretch gap-3 text-left"
+                onSubmit={handlePasswordSubmit}
+              >
+                <h1 className="text-center text-base font-semibold tracking-tight text-stone-800">
+                  Unlock this PDF
+                </h1>
+                <p
+                  className="text-center text-xs text-stone-500"
+                  id="password-help"
+                  role="status"
+                  aria-live="polite"
+                >
                   {passwordRequest.reason === 2
                     ? 'Incorrect password. Try again.'
                     : 'This document requires a password.'}
                 </p>
-                <label htmlFor="pdf-password">Password</label>
+                <label className="text-xs font-medium text-stone-600" htmlFor="pdf-password">
+                  Password
+                </label>
                 <input
                   ref={passwordInputRef}
+                  className="min-h-9.5 rounded-md border border-stone-300 bg-white px-2.5 text-sm text-stone-800 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
                   id="pdf-password"
                   aria-describedby="password-help"
                   aria-invalid={passwordRequest.reason === 2}
@@ -373,38 +193,54 @@ export default function App() {
                   value={password}
                   onChange={(event) => setPassword(event.currentTarget.value)}
                 />
-                <div className="password-actions">
-                  <button className="primary-button" type="submit">
+                <div className="flex justify-center gap-2">
+                  <Button type="submit" variant="primary">
                     Unlock PDF
-                  </button>
-                  <button className="open-button" type="button" onClick={cancelPasswordEntry}>
+                  </Button>
+                  <Button type="button" onClick={cancelPasswordEntry}>
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               </form>
             ) : (
               <>
-                <div className="upload-icon" aria-hidden="true">
-                  <svg viewBox="0 0 32 32" fill="none">
+                <div
+                  className={`mb-5 grid size-14 place-items-center rounded-xl border text-stone-600 ${
+                    isDragging ? 'border-stone-400 bg-stone-200' : 'border-stone-200 bg-stone-50'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <svg
+                    className="size-7 stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"
+                    viewBox="0 0 32 32"
+                    fill="none"
+                  >
                     <path d="M16 21V5m0 0-6 6m6-6 6 6" />
                     <path d="M7 19v7h18v-7" />
                   </svg>
                 </div>
-                <h1 role={isLoading ? 'status' : undefined}>
+                <h1
+                  className="text-base font-semibold tracking-tight text-stone-800"
+                  role={isLoading ? 'status' : undefined}
+                >
                   {isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}
                 </h1>
-                <p>or</p>
-                <button
-                  className="primary-button"
+                <p className="my-2.5 text-xs text-stone-500">or</p>
+                <Button
                   type="button"
+                  variant="primary"
                   aria-controls="pdf-file-input"
                   onClick={() => inputRef.current?.click()}
                   disabled={isLoading}
                 >
                   Choose a file
-                </button>
+                </Button>
                 {error ? (
-                  <p className="error-message" role="alert" data-testid="pdf-load-error">
+                  <p
+                    className="mt-4 max-w-md text-xs text-red-700"
+                    role="alert"
+                    data-testid="pdf-load-error"
+                  >
                     {error}
                   </p>
                 ) : null}
@@ -412,6 +248,7 @@ export default function App() {
             )}
           </div>
         )}
+
         {pdf ? (
           <PerformanceHud
             {...pageMetrics}
@@ -421,7 +258,10 @@ export default function App() {
           />
         ) : null}
         {pdf && error ? (
-          <div className="viewer-error" role="alert">
+          <div
+            className="absolute left-1/2 top-4 z-10 max-w-[min(90%,520px)] -translate-x-1/2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+            role="alert"
+          >
             {error}
           </div>
         ) : null}

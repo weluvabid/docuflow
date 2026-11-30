@@ -25,11 +25,17 @@ export class RenderScheduler {
   private sequence = 0;
   private disposed = false;
 
+  private onChange: (snapshot: SchedulerSnapshot) => void;
+  private onError: (error: Error) => void;
+
   constructor(
     private readonly concurrency: number,
-    private readonly onChange: (snapshot: SchedulerSnapshot) => void,
-    private readonly onError: (error: Error) => void,
+    onChange: (snapshot: SchedulerSnapshot) => void,
+    onError: (error: Error) => void,
   ) {
+    this.onChange = onChange;
+    this.onError = onError;
+
     if (!Number.isInteger(concurrency) || concurrency < 1) {
       throw new RangeError('Render concurrency must be a positive integer.');
     }
@@ -66,6 +72,18 @@ export class RenderScheduler {
       },
       cancel: () => this.cancelEntry(entry),
     };
+  }
+
+  setCallbacks(
+    onChange: (snapshot: SchedulerSnapshot) => void,
+    onError: (error: Error) => void,
+  ): void {
+    this.onChange = onChange;
+    this.onError = onError;
+  }
+
+  activate(): void {
+    this.disposed = false;
   }
 
   dispose(): void {
@@ -122,33 +140,45 @@ export class RenderScheduler {
     }
 
     while (this.active.size < this.concurrency && this.queue.size > 0) {
-      const next = [...this.queue.values()]
-        .filter((entry) => !this.active.has(entry.key))
-        .sort((left, right) => {
-          return left.priority - right.priority || left.sequence - right.sequence;
-        })[0];
+      let next: QueueEntry | undefined;
 
-      if (!next) {
+      for (const entry of this.queue.values()) {
+        if (this.active.has(entry.key)) {
+          continue;
+        }
+
+        if (
+          !next ||
+          entry.priority < next.priority ||
+          (entry.priority === next.priority && entry.sequence < next.sequence)
+        ) {
+          next = entry;
+        }
+      }
+
+      const selected = next;
+
+      if (!selected) {
         break;
       }
 
-      this.queue.delete(next.key);
-      next.state = 'active';
-      this.active.set(next.key, next);
+      this.queue.delete(selected.key);
+      selected.state = 'active';
+      this.active.set(selected.key, selected);
       this.publish();
 
       void Promise.resolve()
-        .then(() => next.run(next.controller.signal))
+        .then(() => selected.run(selected.controller.signal))
         .catch((error: unknown) => {
-          if (!next.controller.signal.aborted) {
+          if (!selected.controller.signal.aborted) {
             this.onError(
               error instanceof Error ? error : new Error('A page rendering task failed.'),
             );
           }
         })
         .finally(() => {
-          if (this.active.get(next.key) === next) {
-            this.active.delete(next.key);
+          if (this.active.get(selected.key) === selected) {
+            this.active.delete(selected.key);
           }
 
           this.publish();

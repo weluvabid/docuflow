@@ -1,0 +1,157 @@
+import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
+import type { RenderScheduler } from '../engine/scheduling/RenderScheduler';
+import { toError } from '../lib/errors';
+import type { PageRenderMetric } from '../lib/renderMetrics';
+
+interface UsePdfPageRenderOptions {
+  pdf: PDFDocumentProxy;
+  pageNumber: number;
+  priority: number;
+  placeholderRatio: number;
+  shellWidth: number;
+  scheduler: RenderScheduler;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  onMetrics: (pageNumber: number, metric: PageRenderMetric | null) => void;
+  onError: (error: Error) => void;
+}
+
+export function usePdfPageRender({
+  pdf,
+  pageNumber,
+  priority,
+  placeholderRatio,
+  shellWidth,
+  scheduler,
+  canvasRef,
+  onMetrics,
+  onError,
+}: UsePdfPageRenderOptions): number {
+  const scheduledTaskRef = useRef<ReturnType<RenderScheduler['schedule']> | null>(null);
+  const priorityRef = useRef(priority);
+  const renderGenerationRef = useRef<{ active: boolean } | null>(null);
+  const [pageRatio, setPageRatio] = useState(placeholderRatio);
+
+  useEffect(() => {
+    priorityRef.current = priority;
+    scheduledTaskRef.current?.updatePriority(priority);
+  }, [priority]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+
+    if (!canvas || shellWidth <= 0) {
+      return;
+    }
+
+    if (renderGenerationRef.current) {
+      renderGenerationRef.current.active = false;
+    }
+
+    const renderGeneration = { active: true };
+
+    renderGenerationRef.current = renderGeneration;
+    let page: PDFPageProxy | undefined;
+    let renderTask: RenderTask | undefined;
+    let runnerStarted = false;
+    let runnerSettled = false;
+
+    onMetrics(pageNumber, { canvasBytes: 0 });
+
+    const scheduledTask = scheduler.schedule(pageNumber, priorityRef.current, async (signal) => {
+      runnerStarted = true;
+      const startedAt = performance.now();
+
+      try {
+        page = await pdf.getPage(pageNumber);
+
+        if (signal.aborted) {
+          return;
+        }
+
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = shellWidth / baseViewport.width;
+        const viewport = page.getViewport({ scale });
+        const outputScale = Math.min(Math.max(1, window.devicePixelRatio || 1), 2);
+        const canvasWidth = Math.ceil(viewport.width * outputScale);
+        const canvasHeight = Math.ceil(viewport.height * outputScale);
+
+        setPageRatio(baseViewport.width / baseViewport.height);
+        canvas.style.opacity = '0';
+        canvas.width = canvasWidth;
+        canvas.height = canvasHeight;
+        canvas.style.width = `${viewport.width}px`;
+        canvas.style.height = `${viewport.height}px`;
+
+        const renderParameters = {
+          canvas,
+          viewport,
+          ...(outputScale !== 1
+            ? {
+                transform: [outputScale, 0, 0, outputScale, 0, 0] as [
+                  number,
+                  number,
+                  number,
+                  number,
+                  number,
+                  number,
+                ],
+              }
+            : {}),
+        };
+
+        renderTask = page.render(renderParameters);
+        const cancelRender = () => renderTask?.cancel();
+
+        signal.addEventListener('abort', cancelRender, { once: true });
+
+        try {
+          await renderTask.promise;
+        } finally {
+          signal.removeEventListener('abort', cancelRender);
+        }
+
+        if (!signal.aborted) {
+          canvas.style.opacity = '1';
+          onMetrics(pageNumber, {
+            canvasBytes: canvasWidth * canvasHeight * 4,
+            renderDurationMs: performance.now() - startedAt,
+          });
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          onMetrics(pageNumber, { canvasBytes: 0 });
+          onError(toError(error, 'Unable to render this page.'));
+        }
+      } finally {
+        try {
+          page?.cleanup();
+        } finally {
+          runnerSettled = true;
+
+          if (signal.aborted && renderGeneration.active) {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        }
+      }
+    });
+
+    scheduledTaskRef.current = scheduledTask;
+
+    return () => {
+      scheduledTask.cancel();
+      scheduledTaskRef.current = null;
+
+      if ((!runnerStarted || runnerSettled) && renderGeneration.active) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+
+      onMetrics(pageNumber, null);
+    };
+  }, [canvasRef, onError, onMetrics, pageNumber, pdf, scheduler, shellWidth]);
+
+  return pageRatio;
+}
