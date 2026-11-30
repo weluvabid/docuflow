@@ -170,91 +170,134 @@ export default function App() {
             onError={handlePageError}
           />
         ) : (
-          <div className="flex size-full flex-col items-center justify-center p-6 text-center">
+          <div className="flex size-full flex-col overflow-y-auto">
             {passwordRequest ? (
-              <form
-                className="flex w-full max-w-80 flex-col items-stretch gap-3 text-left"
-                onSubmit={handlePasswordSubmit}
-              >
-                <h1 className="text-center text-base font-semibold tracking-tight text-stone-800">
-                  Unlock this PDF
-                </h1>
-                <p
-                  className="text-center text-xs text-stone-500"
-                  id="password-help"
-                  role="status"
-                  aria-live="polite"
+              <div className="flex min-h-full items-center justify-center p-6">
+                <form
+                  className="flex w-full max-w-80 flex-col items-stretch gap-3 text-left"
+                  onSubmit={handlePasswordSubmit}
                 >
-                  {passwordRequest.reason === 2
-                    ? 'Incorrect password. Try again.'
-                    : 'This document requires a password.'}
-                </p>
-                <label className="text-xs font-medium text-stone-600" htmlFor="pdf-password">
-                  Password
-                </label>
-                <input
-                  ref={passwordInputRef}
-                  className="min-h-9.5 rounded-md border border-stone-300 bg-white px-2.5 text-sm text-stone-800 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-                  id="pdf-password"
-                  aria-describedby="password-help"
-                  aria-invalid={passwordRequest.reason === 2}
-                  autoComplete="current-password"
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.currentTarget.value)}
-                />
-                <div className="flex justify-center gap-2">
-                  <Button type="submit" variant="primary">
-                    Unlock PDF
-                  </Button>
-                  <Button type="button" onClick={cancelPasswordEntry}>
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <div
-                  className={`mb-5 grid size-14 place-items-center rounded-xl border text-stone-600 ${
-                    isDragging ? 'border-stone-400 bg-stone-200' : 'border-stone-200 bg-stone-50'
-                  }`}
-                  aria-hidden="true"
-                >
-                  <svg
-                    className="size-7 stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"
-                    viewBox="0 0 32 32"
-                    fill="none"
-                  >
-                    <path d="M16 21V5m0 0-6 6m6-6 6 6" />
-                    <path d="M7 19v7h18v-7" />
-                  </svg>
-                </div>
-                <h1
-                  className="text-base font-semibold tracking-tight text-stone-800"
-                  role={isLoading ? 'status' : undefined}
-                >
-                  {isLoading ? 'Opening PDF…' : 'Open a document'}
-                </h1>
-                <p className="my-2.5 text-xs text-stone-500">Drop a PDF anywhere in this window</p>
-                <Button
-                  type="button"
-                  variant="primary"
-                  aria-controls="pdf-file-input"
-                  onClick={() => inputRef.current?.click()}
-                  disabled={isLoading}
-                >
-                  Choose a file
-                </Button>
-                {error ? (
+                  <h1 className="text-center text-base font-semibold tracking-tight text-stone-800">
+                    Unlock this PDF
+                  </h1>
                   <p
-                    className="mt-4 max-w-md text-xs text-red-700"
-                    role="alert"
-                    data-testid="pdf-load-error"
+                    className="text-center text-xs text-stone-500"
+                    id="password-help"
+                    role="status"
+                    aria-live="polite"
                   >
-                    {error}
+                    {passwordRequest.reason === 2
+                      ? 'Incorrect password. Try again.'
+                      : 'This document requires a password.'}
                   </p>
-                ) : null}
-              </>
+                  <label className="text-xs font-medium text-stone-600" htmlFor="pdf-password">
+                    Password
+                  </label>
+                  <input
+                    ref={passwordInputRef}
+                    className="min-h-9.5 rounded-md border border-stone-300 bg-white px-2.5 text-sm text-stone-800 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                    id="pdf-password"
+                    aria-describedby="password-help"
+                    aria-invalid={passwordRequest.reason === 2}
+                    autoComplete="current-password"
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.currentTarget.value)}
+                  />
+                  <div className="flex justify-center gap-2">
+                    <Button type="submit" variant="primary">
+                      Unlock PDF
+                    </Button>
+                    <Button type="button" onClick={cancelPasswordEntry}>
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            ) : (
+              <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 pb-10 pt-14 max-sm:px-4 max-sm:pt-9">
+                <section className="mx-auto mb-10 w-full max-w-2xl text-center max-sm:mb-7">
+                  <h1 className="text-3xl font-semibold tracking-tight text-stone-900 max-sm:text-2xl">
+                    A faster way through large PDFs.
+                  </h1>
+                  <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-stone-500 max-sm:text-[13px]">
+                    DocuFlow is a high-performance PDF viewer built for large documents. Virtualized
+                    rendering keeps navigation responsive, even across thousands of pages.
+                  </p>
+                  <a
+                    className="mt-3 inline-flex text-xs font-medium text-stone-500 underline decoration-stone-300 underline-offset-4 transition-colors hover:text-stone-900"
+                    href="https://github.com/weluvabid/docuflow"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    More on GitHub
+                  </a>
+                </section>
+
+                <section
+                  className={`flex min-h-64 flex-1 flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center transition-colors max-sm:min-h-56 ${
+                    isDragging
+                      ? 'border-stone-500 bg-stone-200/70'
+                      : 'border-stone-300 bg-stone-50/70'
+                  }`}
+                  aria-label="Open a PDF document"
+                >
+                  <div
+                    className="mb-4 grid size-12 place-items-center rounded-xl border border-stone-200 bg-white text-stone-600"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      className="size-6 stroke-current stroke-[1.5] [stroke-linecap:round] [stroke-linejoin:round]"
+                      viewBox="0 0 32 32"
+                      fill="none"
+                    >
+                      <path d="M16 21V5m0 0-6 6m6-6 6 6" />
+                      <path d="M7 19v7h18v-7" />
+                    </svg>
+                  </div>
+                  <h2
+                    className="text-base font-semibold tracking-tight text-stone-800"
+                    role={isLoading ? 'status' : undefined}
+                  >
+                    {isLoading ? 'Opening PDF…' : 'Open a document'}
+                  </h2>
+                  <p className="my-2.5 text-xs text-stone-500">or choose a file from your device</p>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    aria-controls="pdf-file-input"
+                    onClick={() => inputRef.current?.click()}
+                    disabled={isLoading}
+                  >
+                    Choose a file
+                  </Button>
+                  {error ? (
+                    <p
+                      className="mt-4 max-w-md text-xs text-red-700"
+                      role="alert"
+                      data-testid="pdf-load-error"
+                    >
+                      {error}
+                    </p>
+                  ) : null}
+
+                  <div className="mt-8 flex w-full max-w-md flex-col items-center gap-3 border-t border-stone-200/80 pt-5">
+                    <p className="text-xs text-stone-500">Or try a sample document</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {['1k pages', '2k pages', '5k pages', '100k pages'].map((sample) => (
+                        <span
+                          key={sample}
+                          className="rounded-full border border-stone-200 bg-white/80 px-3.5 py-2 text-xs text-stone-600"
+                          aria-label={`${sample} sample PDF coming soon`}
+                          title="Sample PDFs coming soon"
+                        >
+                          {sample}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              </div>
             )}
           </div>
         )}
