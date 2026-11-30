@@ -118,7 +118,7 @@ Recorded stress-test results:
 
 | Key                   | Action                      |
 | --------------------- | --------------------------- |
-| `Esc`                 | Close the current document  |
+| `C`                   | Close the current document  |
 | `N`                   | Next page                   |
 | `P`                   | Previous page               |
 | `G`                   | Focus the page-number field |

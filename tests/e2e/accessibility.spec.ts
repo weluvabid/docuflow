@@ -44,7 +44,15 @@ test('exposes the upload surface and PDF pages through accessible landmarks', as
 
   await skipLink.focus();
   await skipLink.press('Enter');
+
   await expect(pages).toBeFocused();
+  await expect(skipLink).not.toBeFocused();
+  await expect(pages).toHaveCSS('outline-color', 'rgb(168, 162, 158)');
+
+  const hiddenBounds = await skipLink.boundingBox();
+
+  expect(hiddenBounds).not.toBeNull();
+  expect((hiddenBounds?.y ?? 0) + (hiddenBounds?.height ?? 0)).toBeLessThanOrEqual(0);
 });
 
 test('supports keyboard scrolling and announces the current document page', async ({ page }) => {
@@ -143,5 +151,8 @@ test('supports document and page keyboard shortcuts', async ({ page }) => {
   await expect(page.getByRole('spinbutton', { name: 'Go to page' })).toBeFocused();
 
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Open a document' })).toHaveCount(0);
+
+  await page.keyboard.press('c');
   await expect(page.getByRole('heading', { name: 'Open a document' })).toBeVisible();
 });

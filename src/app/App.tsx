@@ -40,8 +40,15 @@ export default function App() {
     }
 
     const handleCloseShortcut = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isEditing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]'));
+
       if (
-        event.key !== 'Escape' ||
+        event.key.toLowerCase() !== 'c' ||
+        isEditing ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
@@ -118,8 +125,9 @@ export default function App() {
     >
       {pdf ? (
         <a
-          className="fixed left-4 top-4 z-50 -translate-y-[calc(100%+1rem)] rounded-md bg-stone-900 px-4 py-2 text-sm font-medium text-white shadow-lg outline-2 outline-offset-4 outline-stone-700 transition-transform focus:translate-y-0 focus:outline-stone-700"
+          className="fixed -top-16 left-4 z-50 rounded-md bg-stone-900 px-4 py-2 text-sm font-medium text-white shadow-lg outline-2 outline-offset-4 outline-stone-700 transition-[top] focus:top-4 focus:outline-stone-700"
           href="#pdf-pages"
+          onClick={() => document.getElementById('pdf-pages')?.focus()}
         >
           Skip to PDF pages
         </a>

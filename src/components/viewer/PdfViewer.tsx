@@ -72,6 +72,8 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     estimateSize,
     overscan: 3,
     gap: 24,
+    paddingStart: 16,
+    paddingEnd: 16,
     getItemKey: (index) => windowStartPage + index + 1,
     onChange: (instance) => {
       const nextOffset = instance.scrollOffset ?? 0;

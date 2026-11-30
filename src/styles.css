@@ -92,7 +92,8 @@ body {
 }
 
 .viewer-scrollport:focus-visible {
-  outline-offset: -3px;
+  outline-color: #a8a29e;
+  outline-offset: -2px;
 }
 
 .pdf-page-shell {
