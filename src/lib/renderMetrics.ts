@@ -1,12 +1,22 @@
 export interface PageRenderMetric {
   canvasBytes: number;
-  renderDurationMs?: number;
+  pageAcquireMs?: number;
+  renderSetupMs?: number;
+  pdfRenderMs?: number;
+  schedulerWaitMs?: number;
+  renderExecutionMs?: number;
+  renderRequestMs?: number;
 }
 
 export interface PageMetricsSnapshot {
   renderedPages: number;
   canvasMemoryBytes: number;
-  renderP95Ms: number;
+  pageAcquireP95Ms: number;
+  renderSetupP95Ms: number;
+  pdfRenderP95Ms: number;
+  schedulerWaitP95Ms: number;
+  renderExecutionP95Ms: number;
+  renderRequestP95Ms: number;
 }
 
 export function calculatePercentile(sortedValues: readonly number[], percentile: number): number {

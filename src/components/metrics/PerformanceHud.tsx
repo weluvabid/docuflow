@@ -8,7 +8,12 @@ export interface PerformanceHudProps {
   fps: number;
   renderedPages: number;
   canvasMemoryBytes: number;
-  renderP95Ms: number;
+  pageAcquireP95Ms: number;
+  renderSetupP95Ms: number;
+  pdfRenderP95Ms: number;
+  schedulerWaitP95Ms: number;
+  renderExecutionP95Ms: number;
+  renderRequestP95Ms: number;
   activeRenders: number;
   queuedRenders: number;
 }
@@ -17,7 +22,12 @@ export function PerformanceHud({
   fps,
   renderedPages,
   canvasMemoryBytes,
-  renderP95Ms,
+  pageAcquireP95Ms,
+  renderSetupP95Ms,
+  pdfRenderP95Ms,
+  schedulerWaitP95Ms,
+  renderExecutionP95Ms,
+  renderRequestP95Ms,
   activeRenders,
   queuedRenders,
 }: PerformanceHudProps) {
@@ -35,8 +45,8 @@ export function PerformanceHud({
       </div>
       <dl className="grid grid-cols-2 gap-x-2 gap-y-2.5">
         <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>FPS</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="fps">
+          <dt className={METRIC_LABEL_CLASSES}>rAF callbacks/s</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="raf-rate">
             {fps}
           </dd>
         </div>
@@ -53,9 +63,39 @@ export function PerformanceHud({
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Render p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="render-p95">
-            {renderP95Ms.toFixed(1)} ms
+          <dt className={METRIC_LABEL_CLASSES}>PDF.js render p95</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="pdf-render-p95">
+            {pdfRenderP95Ms.toFixed(1)} ms
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className={METRIC_LABEL_CLASSES}>Page acquire p95</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="page-acquire-p95">
+            {pageAcquireP95Ms.toFixed(1)} ms
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className={METRIC_LABEL_CLASSES}>Render setup p95</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="render-setup-p95">
+            {renderSetupP95Ms.toFixed(1)} ms
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className={METRIC_LABEL_CLASSES}>Scheduler wait p95</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="scheduler-wait-p95">
+            {schedulerWaitP95Ms.toFixed(1)} ms
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className={METRIC_LABEL_CLASSES}>Render execution p95</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="render-execution-p95">
+            {renderExecutionP95Ms.toFixed(1)} ms
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className={METRIC_LABEL_CLASSES}>Render request p95</dt>
+          <dd className={METRIC_VALUE_CLASSES} data-metric="render-request-p95">
+            {renderRequestP95Ms.toFixed(1)} ms
           </dd>
         </div>
         <div className="min-w-0">

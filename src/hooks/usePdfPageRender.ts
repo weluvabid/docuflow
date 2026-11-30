@@ -59,17 +59,26 @@ export function usePdfPageRender({
 
     onMetrics(pageNumber, { canvasBytes: 0 });
 
+    const scheduledAt = performance.now();
     const scheduledTask = scheduler.schedule(pageNumber, priorityRef.current, async (signal) => {
       runnerStarted = true;
-      const startedAt = performance.now();
+      const executionStartedAt = performance.now();
+      const schedulerWaitMs = executionStartedAt - scheduledAt;
+      let pageAcquireMs = 0;
+      let renderSetupMs = 0;
+      let pdfRenderMs = 0;
 
       try {
+        const pageAcquireStartedAt = performance.now();
+
         page = await pdf.getPage(pageNumber);
+        pageAcquireMs = performance.now() - pageAcquireStartedAt;
 
         if (signal.aborted) {
           return;
         }
 
+        const renderSetupStartedAt = performance.now();
         const baseViewport = page.getViewport({ scale: 1 });
         const scale = shellWidth / baseViewport.width;
         const viewport = page.getViewport({ scale });
@@ -101,6 +110,9 @@ export function usePdfPageRender({
             : {}),
         };
 
+        renderSetupMs = performance.now() - renderSetupStartedAt;
+        const pdfRenderStartedAt = performance.now();
+
         renderTask = page.render(renderParameters);
         const cancelRender = () => renderTask?.cancel();
 
@@ -108,19 +120,38 @@ export function usePdfPageRender({
 
         try {
           await renderTask.promise;
+          pdfRenderMs = performance.now() - pdfRenderStartedAt;
         } finally {
           signal.removeEventListener('abort', cancelRender);
         }
 
         if (!signal.aborted) {
           canvas.style.opacity = '1';
+          canvas.dataset.renderState = 'rendered';
+
+          if (pageNumber === 1) {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                if (!signal.aborted && canvas.isConnected) {
+                  performance.mark('docuflow:first-page-painted');
+                }
+              });
+            });
+          }
+
           onMetrics(pageNumber, {
             canvasBytes: canvasWidth * canvasHeight * 4,
-            renderDurationMs: performance.now() - startedAt,
+            pageAcquireMs,
+            renderSetupMs,
+            pdfRenderMs,
+            schedulerWaitMs,
+            renderExecutionMs: performance.now() - executionStartedAt,
+            renderRequestMs: performance.now() - scheduledAt,
           });
         }
       } catch (error) {
         if (!signal.aborted) {
+          canvas.dataset.renderState = 'error';
           onMetrics(pageNumber, { canvasBytes: 0 });
           onError(toError(error, 'Unable to render this page.'));
         }
@@ -133,6 +164,7 @@ export function usePdfPageRender({
           if (signal.aborted && renderGeneration.active) {
             canvas.width = 0;
             canvas.height = 0;
+            delete canvas.dataset.renderState;
           }
         }
       }
@@ -147,6 +179,7 @@ export function usePdfPageRender({
       if ((!runnerStarted || runnerSettled) && renderGeneration.active) {
         canvas.width = 0;
         canvas.height = 0;
+        delete canvas.dataset.renderState;
       }
 
       onMetrics(pageNumber, null);

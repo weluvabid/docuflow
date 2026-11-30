@@ -27,6 +27,11 @@ export function usePdfDocument() {
       return;
     }
 
+    performance.clearMarks('docuflow:document-open-start');
+    performance.clearMarks('docuflow:document-ready');
+    performance.clearMarks('docuflow:first-page-painted');
+    performance.mark('docuflow:document-open-start');
+
     const sequence = ++loadSequenceRef.current;
     const previousTask = loadingTaskRef.current;
     const pendingDestroy = pendingDestroyRef.current;
@@ -72,6 +77,7 @@ export function usePdfDocument() {
         return;
       }
 
+      performance.mark('docuflow:document-ready');
       setPdf(document);
       setFileName(file.name);
     } catch (loadError) {

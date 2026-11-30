@@ -14,14 +14,13 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
   );
 
   await page.goto('/');
-  const initialRenderStartedAt = Date.now();
+  const loadError = page.getByTestId('pdf-load-error');
 
   await page.locator('input[type="file"]').setInputFiles(fixturePath);
 
-  const hud = page.locator('.performance-hud');
-  const loadError = page.getByTestId('pdf-load-error');
+  const firstPage = page.locator('canvas[aria-label="Page 1"][data-render-state="rendered"]');
   const loadOutcome = await Promise.race([
-    hud.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'loaded' as const),
+    firstPage.waitFor({ state: 'attached', timeout: 30_000 }).then(() => 'loaded' as const),
     loadError.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'error' as const),
   ]);
 
@@ -29,13 +28,14 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
     throw new Error(`PDF failed to load: ${(await loadError.textContent())?.trim()}`);
   }
 
-  await expect(page.locator('[data-metric="rendered-pages"]')).not.toHaveText('0', {
-    timeout: 15_000,
-  });
-  const firstPageRenderMs = Date.now() - initialRenderStartedAt;
+  await page.waitForFunction(
+    () => performance.getEntriesByName('docuflow:first-page-painted', 'mark').length > 0,
+    undefined,
+    { timeout: 15_000 },
+  );
 
-  const measurements = await page.evaluate(
-    async ({ duration, firstPageRenderMs }: { duration: number; firstPageRenderMs: number }) => {
+  const scrollMeasurements = await page.evaluate(
+    async ({ duration }: { duration: number }) => {
       const scrollport = document.querySelector<HTMLElement>('.viewer-scrollport');
 
       if (!scrollport) {
@@ -46,7 +46,6 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
       const longTasks: number[] = [];
       let previousFrame = 0;
       let frameCount = 0;
-      let direction = 1;
       let observer: PerformanceObserver | undefined;
 
       if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
@@ -58,7 +57,17 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
         observer.observe({ type: 'longtask', buffered: false });
       }
 
+      const openStart = performance.getEntriesByName('docuflow:document-open-start', 'mark').at(-1);
+      const documentReady = performance.getEntriesByName('docuflow:document-ready', 'mark').at(-1);
+      const firstPaint = performance.getEntriesByName('docuflow:first-page-painted', 'mark').at(-1);
+      const firstPagePaintMs =
+        openStart && firstPaint ? firstPaint.startTime - openStart.startTime : null;
+      const documentReadyMs =
+        openStart && documentReady ? documentReady.startTime - openStart.startTime : null;
+
       const startedAt = performance.now();
+      const maxScroll = Math.max(0, scrollport.scrollHeight - scrollport.clientHeight);
+      const travelDistance = maxScroll * 0.8;
 
       await new Promise<void>((resolve) => {
         const sample = (timestamp: number) => {
@@ -68,15 +77,14 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
 
           previousFrame = timestamp;
           frameCount += 1;
-          scrollport.scrollTop += direction * 18;
 
-          if (scrollport.scrollTop >= scrollport.scrollHeight - scrollport.clientHeight) {
-            direction = -1;
-          } else if (scrollport.scrollTop <= 0) {
-            direction = 1;
-          }
+          const elapsed = timestamp - startedAt;
+          const cycle = (elapsed % duration) / duration;
+          const progress = cycle <= 0.5 ? cycle * 2 : (1 - cycle) * 2;
 
-          if (timestamp - startedAt < duration) {
+          scrollport.scrollTop = travelDistance * progress;
+
+          if (elapsed < duration) {
             requestAnimationFrame(sample);
           } else {
             resolve();
@@ -92,7 +100,7 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
       const percentile = (value: number) => {
         const index = Math.min(
           frameIntervals.length - 1,
-          Math.floor(frameIntervals.length * value),
+          Math.max(0, Math.ceil(frameIntervals.length * value) - 1),
         );
 
         return frameIntervals[index] ?? 0;
@@ -106,23 +114,70 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
 
       return {
         durationMs: Math.round(elapsedMs),
-        frames: frameCount,
-        averageFps: Number(((frameCount * 1000) / elapsedMs).toFixed(2)),
-        frameTimeP50Ms: Number(percentile(0.5).toFixed(2)),
-        frameTimeP95Ms: Number(percentile(0.95).toFixed(2)),
+        rafCallbacks: frameCount,
+        rafCallbacksPerSecond: Number(((frameIntervals.length * 1000) / elapsedMs).toFixed(2)),
+        rafIntervalP50Ms: Number(percentile(0.5).toFixed(2)),
+        rafIntervalP95Ms: Number(percentile(0.95).toFixed(2)),
         longTaskCount: longTasks.length,
         longestTaskMs: Number(Math.max(0, ...longTasks).toFixed(2)),
-        firstPageRenderMs,
-        renderedPages: metric('rendered-pages'),
-        canvasMemory: metric('canvas-memory'),
-        renderP95: metric('render-p95'),
-        activeRenders: metric('active-renders'),
-        queuedRenders: metric('queued-renders'),
+        documentReadyMs: documentReadyMs === null ? null : Number(documentReadyMs.toFixed(2)),
+        firstPagePaintMs: firstPagePaintMs === null ? null : Number(firstPagePaintMs.toFixed(2)),
+        pageAcquireP95: metric('page-acquire-p95'),
+        renderSetupP95: metric('render-setup-p95'),
+        pdfRenderP95: metric('pdf-render-p95'),
+        schedulerWaitP95: metric('scheduler-wait-p95'),
+        renderExecutionP95: metric('render-execution-p95'),
+        renderRequestP95: metric('render-request-p95'),
       };
     },
-    { duration: durationMs, firstPageRenderMs },
+    { duration: durationMs },
   );
 
+  // Final-state diagnostics are sampled after the timed scroll window. This wait
+  // is deliberately excluded from duration, frame cadence, and long-task metrics.
+  await page.evaluate(() => {
+    const scrollport = document.querySelector<HTMLElement>('.viewer-scrollport');
+
+    if (!scrollport) {
+      throw new Error('PDF viewer scrollport was not found.');
+    }
+
+    scrollport.scrollTop = 0;
+  });
+
+  await page.waitForFunction(
+    () => {
+      const metric = (name: string) =>
+        document.querySelector(`[data-metric="${name}"]`)?.textContent?.trim();
+      const firstPage = document.querySelector(
+        'canvas[aria-label="Page 1"][data-render-state="rendered"]',
+      );
+
+      return (
+        firstPage !== null && metric('active-renders') === '0' && metric('queued-renders') === '0'
+      );
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+
+  const finalState = await page.evaluate(() => {
+    const metric = (name: string) =>
+      document.querySelector(`[data-metric="${name}"]`)?.textContent?.trim() ?? 'n/a';
+
+    return {
+      renderedPages: metric('rendered-pages'),
+      canvasMemory: metric('canvas-memory'),
+      activeRenders: metric('active-renders'),
+      queuedRenders: metric('queued-renders'),
+    };
+  });
+
+  const measurements = { ...scrollMeasurements, ...finalState };
+
   process.stdout.write(`\nDocuFlow benchmark: ${JSON.stringify(measurements, null, 2)}\n`);
-  expect(measurements.frames).toBeGreaterThan(0);
+  expect(measurements.rafCallbacks).toBeGreaterThan(0);
+  expect(measurements.activeRenders).toBe('0');
+  expect(measurements.queuedRenders).toBe('0');
+  expect(measurements.renderedPages).not.toBe('0');
 });

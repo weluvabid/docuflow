@@ -6,14 +6,24 @@ import type { PageMetricsSnapshot, PageRenderMetric } from '../lib/renderMetrics
 const EMPTY_PAGE_METRICS: PageMetricsSnapshot = {
   renderedPages: 0,
   canvasMemoryBytes: 0,
-  renderP95Ms: 0,
+  pageAcquireP95Ms: 0,
+  renderSetupP95Ms: 0,
+  pdfRenderP95Ms: 0,
+  schedulerWaitP95Ms: 0,
+  renderExecutionP95Ms: 0,
+  renderRequestP95Ms: 0,
 };
 
 const EMPTY_SCHEDULER_METRICS: SchedulerSnapshot = { active: 0, queued: 0 };
 
 export function useViewerMetrics(active: boolean) {
   const pageMetricsRef = useRef<Map<number, PageRenderMetric> | null>(null);
-  const renderDurationsRef = useRef<RollingSampleWindow | null>(null);
+  const pageAcquireDurationsRef = useRef<RollingSampleWindow | null>(null);
+  const renderSetupDurationsRef = useRef<RollingSampleWindow | null>(null);
+  const pdfRenderDurationsRef = useRef<RollingSampleWindow | null>(null);
+  const schedulerWaitDurationsRef = useRef<RollingSampleWindow | null>(null);
+  const renderExecutionDurationsRef = useRef<RollingSampleWindow | null>(null);
+  const renderRequestDurationsRef = useRef<RollingSampleWindow | null>(null);
 
   const [pageMetrics, setPageMetrics] = useState(EMPTY_PAGE_METRICS);
   const pageMetricsSnapshotRef = useRef(EMPTY_PAGE_METRICS);
@@ -23,8 +33,24 @@ export function useViewerMetrics(active: boolean) {
   const onPageMetrics = useCallback((pageNumber: number, metric: PageRenderMetric | null) => {
     const pageMetricsMap =
       pageMetricsRef.current ?? (pageMetricsRef.current = new Map<number, PageRenderMetric>());
-    const renderDurations =
-      renderDurationsRef.current ?? (renderDurationsRef.current = new RollingSampleWindow(200));
+    const pageAcquireDurations =
+      pageAcquireDurationsRef.current ??
+      (pageAcquireDurationsRef.current = new RollingSampleWindow(200));
+    const renderSetupDurations =
+      renderSetupDurationsRef.current ??
+      (renderSetupDurationsRef.current = new RollingSampleWindow(200));
+    const pdfRenderDurations =
+      pdfRenderDurationsRef.current ??
+      (pdfRenderDurationsRef.current = new RollingSampleWindow(200));
+    const schedulerWaitDurations =
+      schedulerWaitDurationsRef.current ??
+      (schedulerWaitDurationsRef.current = new RollingSampleWindow(200));
+    const renderExecutionDurations =
+      renderExecutionDurationsRef.current ??
+      (renderExecutionDurationsRef.current = new RollingSampleWindow(200));
+    const renderRequestDurations =
+      renderRequestDurationsRef.current ??
+      (renderRequestDurationsRef.current = new RollingSampleWindow(200));
     const previousMetric = pageMetricsMap.get(pageNumber);
 
     if (!previousMetric && !metric) {
@@ -44,8 +70,28 @@ export function useViewerMetrics(active: boolean) {
       canvasMemoryBytes += metric.canvasBytes;
       renderedPages += metric.canvasBytes > 0 ? 1 : 0;
 
-      if (metric.renderDurationMs !== undefined) {
-        renderDurations.push(metric.renderDurationMs);
+      if (metric.pageAcquireMs !== undefined) {
+        pageAcquireDurations.push(metric.pageAcquireMs);
+      }
+
+      if (metric.renderSetupMs !== undefined) {
+        renderSetupDurations.push(metric.renderSetupMs);
+      }
+
+      if (metric.pdfRenderMs !== undefined) {
+        pdfRenderDurations.push(metric.pdfRenderMs);
+      }
+
+      if (metric.schedulerWaitMs !== undefined) {
+        schedulerWaitDurations.push(metric.schedulerWaitMs);
+      }
+
+      if (metric.renderExecutionMs !== undefined) {
+        renderExecutionDurations.push(metric.renderExecutionMs);
+      }
+
+      if (metric.renderRequestMs !== undefined) {
+        renderRequestDurations.push(metric.renderRequestMs);
       }
     } else {
       pageMetricsMap.delete(pageNumber);
@@ -54,10 +100,12 @@ export function useViewerMetrics(active: boolean) {
     const nextMetrics = {
       renderedPages,
       canvasMemoryBytes,
-      renderP95Ms:
-        metric?.renderDurationMs === undefined
-          ? pageMetricsSnapshotRef.current.renderP95Ms
-          : renderDurations.percentile(0.95),
+      pageAcquireP95Ms: pageAcquireDurations.percentile(0.95),
+      renderSetupP95Ms: renderSetupDurations.percentile(0.95),
+      pdfRenderP95Ms: pdfRenderDurations.percentile(0.95),
+      schedulerWaitP95Ms: schedulerWaitDurations.percentile(0.95),
+      renderExecutionP95Ms: renderExecutionDurations.percentile(0.95),
+      renderRequestP95Ms: renderRequestDurations.percentile(0.95),
     };
 
     pageMetricsSnapshotRef.current = nextMetrics;
@@ -96,7 +144,12 @@ export function useViewerMetrics(active: boolean) {
 
   const resetMetrics = useCallback(() => {
     pageMetricsRef.current?.clear();
-    renderDurationsRef.current?.reset();
+    pageAcquireDurationsRef.current?.reset();
+    renderSetupDurationsRef.current?.reset();
+    pdfRenderDurationsRef.current?.reset();
+    schedulerWaitDurationsRef.current?.reset();
+    renderExecutionDurationsRef.current?.reset();
+    renderRequestDurationsRef.current?.reset();
     pageMetricsSnapshotRef.current = EMPTY_PAGE_METRICS;
     setPageMetrics(EMPTY_PAGE_METRICS);
     setSchedulerMetrics(EMPTY_SCHEDULER_METRICS);
