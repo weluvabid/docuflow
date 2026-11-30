@@ -69,6 +69,11 @@ export default function App() {
 
     try {
       await previousTask?.destroy();
+
+      if (sequence !== loadSequenceRef.current) {
+        return;
+      }
+
       const data = new Uint8Array(await file.arrayBuffer());
 
       if (sequence !== loadSequenceRef.current) {
@@ -86,6 +91,7 @@ export default function App() {
         return;
       }
 
+      loadingTaskRef.current = loadingTask;
       setPdf(document);
       setFileName(file.name);
     } catch (loadError) {
@@ -184,8 +190,13 @@ export default function App() {
   useEffect(
     () => () => {
       loadSequenceRef.current += 1;
-      loadingTaskRef.current?.destroy().catch((destroyError: unknown) => {
-        console.error('Failed to release the PDF loading task.', destroyError);
+
+      const loadingTask = loadingTaskRef.current;
+
+      loadingTaskRef.current = null;
+
+      loadingTask?.destroy().catch((destroyError: unknown) => {
+        console.error('Failed to release the PDF document resources.', destroyError);
       });
     },
     [],
