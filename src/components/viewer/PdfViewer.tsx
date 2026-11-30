@@ -34,10 +34,15 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
 
     const loadFirstPage = async () => {
       const page = await pdf.getPage(1);
-      const viewport = page.getViewport({ scale: 1 });
 
-      if (active) {
-        setPageRatio(viewport.width / viewport.height);
+      try {
+        const viewport = page.getViewport({ scale: 1 });
+
+        if (active) {
+          setPageRatio(viewport.width / viewport.height);
+        }
+      } finally {
+        page.cleanup();
       }
     };
 

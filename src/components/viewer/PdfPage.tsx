@@ -150,14 +150,17 @@ export function PdfPage({
       } finally {
         // A page proxy owns cached operator-list and graphics resources. Release them
         // after the render task has settled, including cancellation during getPage().
-        page?.cleanup();
-        runnerSettled = true;
+        try {
+          page?.cleanup();
+        } finally {
+          runnerSettled = true;
 
-        if (signal.aborted && renderGeneration.active) {
-          // Drop the backing store only when this task still owns the canvas. A newer
-          // effect may already be rendering into the same DOM canvas.
-          canvas.width = 0;
-          canvas.height = 0;
+          if (signal.aborted && renderGeneration.active) {
+            // Drop the backing store only when this task still owns the canvas. A newer
+            // effect may already be rendering into the same DOM canvas.
+            canvas.width = 0;
+            canvas.height = 0;
+          }
         }
       }
     });

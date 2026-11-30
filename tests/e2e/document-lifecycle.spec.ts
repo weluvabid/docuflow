@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { createMultipagePdfFixture, createPdfFixture } from './pdf-fixtures';
+import {
+  createMultipagePdfFixture,
+  createPasswordProtectedPdfFixture,
+  createPdfFixture,
+} from './pdf-fixtures';
 
 const pdf = createPdfFixture();
 
@@ -77,4 +81,79 @@ test('keeps only the latest document when replacements arrive during loading', a
     timeout: 10_000,
   });
   await expect(page.getByTestId('pdf-load-error')).toHaveCount(0);
+});
+
+test('prompts for a password and recovers from an incorrect password', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'protected.pdf',
+    mimeType: 'application/pdf',
+    buffer: createPasswordProtectedPdfFixture('secret'),
+  });
+
+  const passwordInput = page.getByLabel('PDF password');
+
+  await expect(passwordInput).toBeVisible();
+  await passwordInput.fill('incorrect');
+  await page.getByRole('button', { name: 'Unlock PDF' }).click();
+  await expect(page.getByRole('status')).toHaveText('Incorrect password. Try again.');
+
+  await passwordInput.fill('secret');
+  await page.getByRole('button', { name: 'Unlock PDF' }).click();
+  await expect(page.locator('.document-name')).toHaveText('protected.pdf');
+  await expect(page.locator('canvas[aria-label="Page 1"]')).toBeVisible();
+  await expect(page.getByTestId('pdf-load-error')).toHaveCount(0);
+});
+
+test('releases a pending password request when cancelled and accepts another document', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'cancelled-protected.pdf',
+    mimeType: 'application/pdf',
+    buffer: createPasswordProtectedPdfFixture('secret'),
+  });
+
+  await expect(page.getByLabel('PDF password')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('pdf-load-error')).toHaveText('Password entry cancelled.');
+  await openPdf(page, 'after-password-cancel.pdf');
+});
+
+test('rejects a truncated PDF and recovers without retaining the failed document', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'truncated.pdf',
+    mimeType: 'application/pdf',
+    buffer: createPdfFixture().subarray(0, 64),
+  });
+
+  await expect(page.getByTestId('pdf-load-error')).toBeVisible();
+  await openPdf(page, 'after-truncated.pdf');
+  await expect(page.getByTestId('pdf-load-error')).toHaveCount(0);
+});
+
+test('destroys document resources when the viewer is unmounted during scrolling', async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.goto('/');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'unmount-during-render.pdf',
+    mimeType: 'application/pdf',
+    buffer: createMultipagePdfFixture(900),
+  });
+
+  await expect(page.locator('.performance-hud')).toBeVisible();
+  await page.locator('.viewer-scrollport').evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await page.goto('about:blank');
+  await page.waitForTimeout(250);
+  expect(pageErrors).toEqual([]);
 });

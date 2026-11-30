@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, DragEvent } from 'react';
+import type { ChangeEvent, DragEvent, FormEvent } from 'react';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import { PerformanceHud } from '../components/metrics/PerformanceHud';
 import type { PageRenderMetric } from '../components/viewer/PdfPage';
@@ -8,16 +8,22 @@ import type { SchedulerSnapshot } from '../engine/scheduling/RenderScheduler';
 import { pdfjs } from '../lib/pdf';
 
 function getErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
+  if (typeof error === 'object' && error !== null) {
+    if ('name' in error && error.name === 'PasswordException') {
+      return 'This PDF is password-protected. Enter its password to continue.';
+    }
+
+    if ('message' in error) {
+      const message = error.message;
+
+      if (typeof message === 'string' && message.trim()) {
+        return message;
+      }
+    }
   }
 
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const message = error.message;
-
-    if (typeof message === 'string' && message.trim()) {
-      return message;
-    }
+  if (error instanceof Error) {
+    return error.message;
   }
 
   return typeof error === 'string' && error.trim()
@@ -25,9 +31,15 @@ function getErrorMessage(error: unknown): string {
     : 'Unable to open this PDF. Check that the file is a valid, readable PDF.';
 }
 
+interface PasswordRequest {
+  updatePassword: (password: string) => void;
+  reason: number;
+}
+
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null);
   const loadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
+  const pendingDestroyRef = useRef<Promise<void> | null>(null);
   const loadSequenceRef = useRef(0);
   const pageMetricsRef = useRef(new Map<number, PageRenderMetric>());
   const renderDurationsRef = useRef<number[]>([]);
@@ -36,6 +48,8 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState('');
+  const [passwordRequest, setPasswordRequest] = useState<PasswordRequest | null>(null);
+  const [password, setPassword] = useState('');
   const [fps, setFps] = useState(0);
   const [pageMetrics, setPageMetrics] = useState({
     renderedPages: 0,
@@ -56,10 +70,13 @@ export default function App() {
 
     const sequence = ++loadSequenceRef.current;
     const previousTask = loadingTaskRef.current;
+    const pendingDestroy = pendingDestroyRef.current;
 
     loadingTaskRef.current = null;
 
     setError('');
+    setPasswordRequest(null);
+    setPassword('');
     setIsLoading(true);
     setPdf(null);
     pageMetricsRef.current.clear();
@@ -68,7 +85,11 @@ export default function App() {
     setSchedulerMetrics({ active: 0, queued: 0 });
 
     try {
-      await previousTask?.destroy();
+      await Promise.all([previousTask?.destroy(), pendingDestroy]);
+
+      if (pendingDestroyRef.current === pendingDestroy) {
+        pendingDestroyRef.current = null;
+      }
 
       if (sequence !== loadSequenceRef.current) {
         return;
@@ -82,6 +103,11 @@ export default function App() {
 
       const loadingTask = pdfjs.getDocument({ data });
 
+      loadingTask.onPassword = (updatePassword: (password: string) => void, reason: number) => {
+        if (sequence === loadSequenceRef.current) {
+          setPasswordRequest({ updatePassword, reason });
+        }
+      };
       loadingTaskRef.current = loadingTask;
       const document = await loadingTask.promise;
 
@@ -96,6 +122,7 @@ export default function App() {
       setFileName(file.name);
     } catch (loadError) {
       if (sequence === loadSequenceRef.current) {
+        setPasswordRequest(null);
         setError(getErrorMessage(loadError));
       }
     } finally {
@@ -104,6 +131,45 @@ export default function App() {
       }
     }
   }, []);
+
+  const handlePasswordSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!passwordRequest) {
+      return;
+    }
+
+    passwordRequest.updatePassword(password);
+    setPassword('');
+    setPasswordRequest(null);
+  };
+
+  const cancelPasswordEntry = () => {
+    loadSequenceRef.current += 1;
+
+    const loadingTask = loadingTaskRef.current;
+
+    loadingTaskRef.current = null;
+    setPasswordRequest(null);
+    setPassword('');
+    setIsLoading(false);
+    setError('Password entry cancelled.');
+
+    if (loadingTask) {
+      const destroyPromise = loadingTask.destroy();
+
+      pendingDestroyRef.current = destroyPromise;
+      void destroyPromise
+        .catch((destroyError: unknown) => {
+          console.error('Failed to release the password-protected PDF resources.', destroyError);
+        })
+        .finally(() => {
+          if (pendingDestroyRef.current === destroyPromise) {
+            pendingDestroyRef.current = null;
+          }
+        });
+    }
+  };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -195,7 +261,9 @@ export default function App() {
 
       loadingTaskRef.current = null;
 
-      loadingTask?.destroy().catch((destroyError: unknown) => {
+      const destroyPromise = loadingTask?.destroy() ?? pendingDestroyRef.current;
+
+      destroyPromise?.catch((destroyError: unknown) => {
         console.error('Failed to release the PDF document resources.', destroyError);
       });
     },
@@ -258,29 +326,59 @@ export default function App() {
           />
         ) : (
           <div className={`empty-state${isDragging ? ' empty-state-active' : ''}`}>
-            <div className="upload-icon" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none">
-                <path d="M16 21V5m0 0-6 6m6-6 6 6" />
-                <path d="M7 19v7h18v-7" />
-              </svg>
-            </div>
-            <h1 role={isLoading ? 'status' : undefined}>
-              {isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}
-            </h1>
-            <p>or</p>
-            <button
-              className="primary-button"
-              type="button"
-              onClick={() => inputRef.current?.click()}
-              disabled={isLoading}
-            >
-              Choose a file
-            </button>
-            {error ? (
-              <p className="error-message" role="alert" data-testid="pdf-load-error">
-                {error}
-              </p>
-            ) : null}
+            {passwordRequest ? (
+              <form className="password-prompt" onSubmit={handlePasswordSubmit}>
+                <h1>Unlock this PDF</h1>
+                <p role="status">
+                  {passwordRequest.reason === 2
+                    ? 'Incorrect password. Try again.'
+                    : 'This document requires a password.'}
+                </p>
+                <label htmlFor="pdf-password">Password</label>
+                <input
+                  id="pdf-password"
+                  aria-label="PDF password"
+                  autoComplete="current-password"
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.currentTarget.value)}
+                />
+                <div className="password-actions">
+                  <button className="primary-button" type="submit">
+                    Unlock PDF
+                  </button>
+                  <button className="open-button" type="button" onClick={cancelPasswordEntry}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="upload-icon" aria-hidden="true">
+                  <svg viewBox="0 0 32 32" fill="none">
+                    <path d="M16 21V5m0 0-6 6m6-6 6 6" />
+                    <path d="M7 19v7h18v-7" />
+                  </svg>
+                </div>
+                <h1 role={isLoading ? 'status' : undefined}>
+                  {isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}
+                </h1>
+                <p>or</p>
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => inputRef.current?.click()}
+                  disabled={isLoading}
+                >
+                  Choose a file
+                </button>
+                {error ? (
+                  <p className="error-message" role="alert" data-testid="pdf-load-error">
+                    {error}
+                  </p>
+                ) : null}
+              </>
+            )}
           </div>
         )}
         {pdf ? (

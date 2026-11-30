@@ -255,6 +255,45 @@ button {
   color: #b42318;
 }
 
+.password-prompt {
+  display: flex;
+  width: min(100%, 320px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  text-align: left;
+}
+
+.password-prompt h1 {
+  text-align: center;
+}
+
+.password-prompt p {
+  margin: 0;
+  text-align: center;
+}
+
+.password-prompt label {
+  color: #555550;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.password-prompt input {
+  min-height: 38px;
+  border: 1px solid #d8d8d5;
+  border-radius: 7px;
+  padding: 0 10px;
+  color: #292927;
+  font: inherit;
+}
+
+.password-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
 .empty-state-active .upload-icon {
   border-color: #92928d;
   background: #eeeee9;
