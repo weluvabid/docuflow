@@ -92,6 +92,38 @@ export function usePdfDocument() {
     }
   }, []);
 
+  const closeDocument = useCallback(() => {
+    loadSequenceRef.current += 1;
+
+    const loadingTask = loadingTaskRef.current;
+
+    loadingTaskRef.current = null;
+    setPdf(null);
+    setFileName('');
+    setIsLoading(false);
+    setError('');
+    setPasswordRequest(null);
+    setPassword('');
+
+    if (!loadingTask) {
+      return;
+    }
+
+    const destroyPromise = loadingTask.destroy();
+
+    pendingDestroyRef.current = destroyPromise;
+
+    void destroyPromise
+      .catch((destroyError: unknown) => {
+        console.error('Failed to release the PDF document resources.', destroyError);
+      })
+      .finally(() => {
+        if (pendingDestroyRef.current === destroyPromise) {
+          pendingDestroyRef.current = null;
+        }
+      });
+  }, []);
+
   const submitPassword = useCallback(() => {
     if (!passwordRequest) {
       return;
@@ -160,6 +192,7 @@ export function usePdfDocument() {
     password,
     setPassword,
     loadFile,
+    closeDocument,
     submitPassword,
     cancelPasswordEntry,
     setError,

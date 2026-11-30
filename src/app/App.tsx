@@ -20,6 +20,7 @@ export default function App() {
     password,
     setPassword,
     loadFile,
+    closeDocument,
     submitPassword,
     cancelPasswordEntry,
     setError,
@@ -125,13 +126,22 @@ export default function App() {
             >
               {fileName}
             </span>
-            <Button
+            <button
               type="button"
-              aria-controls="pdf-file-input"
-              onClick={() => inputRef.current?.click()}
+              className="grid size-8 shrink-0 place-items-center rounded-md text-stone-500 transition-colors hover:bg-stone-200 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700"
+              aria-label="Close document and open a document"
+              title="Close document"
+              onClick={closeDocument}
             >
-              Open PDF
-            </Button>
+              <svg className="size-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="m5 5 10 10M15 5 5 15"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
           </div>
         ) : null}
 
@@ -223,9 +233,9 @@ export default function App() {
                   className="text-base font-semibold tracking-tight text-stone-800"
                   role={isLoading ? 'status' : undefined}
                 >
-                  {isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}
+                  {isLoading ? 'Opening PDF…' : 'Open a document'}
                 </h1>
-                <p className="my-2.5 text-xs text-stone-500">or</p>
+                <p className="my-2.5 text-xs text-stone-500">Drop a PDF anywhere in this window</p>
                 <Button
                   type="button"
                   variant="primary"

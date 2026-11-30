@@ -9,7 +9,7 @@ test('exposes the upload surface and PDF pages through accessible landmarks', as
   await page.goto('/');
 
   await expect(page.getByRole('main', { name: 'PDF viewer' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Drop a PDF to get started' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Open a document' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a file' })).toBeVisible();
 
   await page.locator('input[type="file"]').setInputFiles({

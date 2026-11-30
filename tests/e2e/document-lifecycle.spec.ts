@@ -23,7 +23,7 @@ test('replaces the active PDF and renders the replacement document', async ({ pa
   await page.goto('/');
 
   await openPdf(page, 'first.pdf');
-  await page.getByRole('button', { name: 'Open PDF' }).click();
+  await page.getByRole('button', { name: 'Close document and open a document' }).click();
   await openPdf(page, 'second.pdf');
 
   await expect(page.locator('.document-name')).toHaveText('second.pdf');
@@ -34,7 +34,7 @@ test('recovers after a rejected replacement file', async ({ page }) => {
   await page.goto('/');
   await openPdf(page, 'valid.pdf');
 
-  await page.getByRole('button', { name: 'Open PDF' }).click();
+  await page.getByRole('button', { name: 'Close document and open a document' }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: 'invalid.pdf',
     mimeType: 'application/pdf',

@@ -1,8 +1,8 @@
+import { useState } from 'react';
 import { formatBytes } from '../../lib/formatBytes';
 
-const METRIC_LABEL_CLASSES = 'mb-1 text-xs text-stone-400';
-const METRIC_VALUE_CLASSES =
-  'm-0 text-base font-semibold tabular-nums tracking-tight max-sm:text-sm';
+const METRIC_LABEL_CLASSES = 'text-[11px] text-stone-400';
+const METRIC_VALUE_CLASSES = 'text-sm font-semibold tabular-nums tracking-tight text-stone-100';
 
 export interface PerformanceHudProps {
   fps: number;
@@ -18,99 +18,108 @@ export interface PerformanceHudProps {
   queuedRenders: number;
 }
 
-export function PerformanceHud({
-  fps,
-  renderedPages,
-  canvasMemoryBytes,
-  pageAcquireP95Ms,
-  renderSetupP95Ms,
-  pdfRenderP95Ms,
-  schedulerWaitP95Ms,
-  renderExecutionP95Ms,
-  renderRequestP95Ms,
-  activeRenders,
-  queuedRenders,
-}: PerformanceHudProps) {
+export function PerformanceHud(props: PerformanceHudProps) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const { fps, pdfRenderP95Ms } = props;
+
   return (
     <aside
-      className="performance-hud absolute bottom-5 right-5 z-10 w-52 rounded-xl border border-white/10 bg-stone-900/95 p-3 text-stone-100 shadow-xl backdrop-blur-xl max-sm:bottom-2.5 max-sm:right-2.5 max-sm:w-44 max-sm:p-2.5"
+      className="performance-hud absolute bottom-4 right-4 z-20 max-sm:bottom-2.5 max-sm:right-2.5"
       aria-label="Rendering performance"
     >
-      <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold">
-        <span
-          className="size-1.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400/50"
-          aria-hidden="true"
-        />
-        <span>Performance</span>
+      <div className="relative">
+        <div className="flex items-center gap-3 rounded-lg border border-stone-700 bg-stone-900/95 px-3 py-2 text-stone-100 shadow-lg backdrop-blur">
+          <span className="size-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+          <span className="text-xs tabular-nums" data-metric="raf-rate">
+            {fps} <span className="text-stone-400">rAF/s</span>
+          </span>
+          <span className="text-xs tabular-nums" data-metric="pdf-render-p95">
+            {pdfRenderP95Ms.toFixed(1)} <span className="text-stone-400">ms p95</span>
+          </span>
+          <button
+            type="button"
+            className="grid size-6 place-items-center rounded text-stone-300 transition-colors hover:bg-stone-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            aria-label={isExpanded ? 'Hide performance details' : 'Show performance details'}
+            aria-expanded={isExpanded}
+            onClick={() => setIsExpanded((expanded) => !expanded)}
+          >
+            <svg
+              className={`size-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="m3.5 6 4.5 4 4.5-4"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+        <div
+          hidden={!isExpanded}
+          className="absolute bottom-full right-0 mb-2 w-64 rounded-lg border border-stone-700 bg-stone-900/98 p-3 text-stone-100 shadow-xl backdrop-blur"
+        >
+          <h2 className="mb-3 text-xs font-semibold">Performance details</h2>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-3">
+            <Metric label="Rendered pages" value={props.renderedPages} testId="rendered-pages" />
+            <Metric
+              label="Canvas memory"
+              value={formatBytes(props.canvasMemoryBytes)}
+              testId="canvas-memory"
+            />
+            <Metric
+              label="Page acquire p95"
+              value={`${props.pageAcquireP95Ms.toFixed(1)} ms`}
+              testId="page-acquire-p95"
+            />
+            <Metric
+              label="Render setup p95"
+              value={`${props.renderSetupP95Ms.toFixed(1)} ms`}
+              testId="render-setup-p95"
+            />
+            <Metric
+              label="Scheduler wait p95"
+              value={`${props.schedulerWaitP95Ms.toFixed(1)} ms`}
+              testId="scheduler-wait-p95"
+            />
+            <Metric
+              label="Render execution p95"
+              value={`${props.renderExecutionP95Ms.toFixed(1)} ms`}
+              testId="render-execution-p95"
+            />
+            <Metric
+              label="Render request p95"
+              value={`${props.renderRequestP95Ms.toFixed(1)} ms`}
+              testId="render-request-p95"
+            />
+            <Metric label="Active renders" value={props.activeRenders} testId="active-renders" />
+            <Metric label="Queued renders" value={props.queuedRenders} testId="queued-renders" />
+          </dl>
+        </div>
       </div>
-      <dl className="grid grid-cols-2 gap-x-2 gap-y-2.5">
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>rAF callbacks/s</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="raf-rate">
-            {fps}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Rendered pages</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="rendered-pages">
-            {renderedPages}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Canvas memory</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="canvas-memory">
-            {formatBytes(canvasMemoryBytes)}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>PDF.js render p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="pdf-render-p95">
-            {pdfRenderP95Ms.toFixed(1)} ms
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Page acquire p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="page-acquire-p95">
-            {pageAcquireP95Ms.toFixed(1)} ms
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Render setup p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="render-setup-p95">
-            {renderSetupP95Ms.toFixed(1)} ms
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Scheduler wait p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="scheduler-wait-p95">
-            {schedulerWaitP95Ms.toFixed(1)} ms
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Render execution p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="render-execution-p95">
-            {renderExecutionP95Ms.toFixed(1)} ms
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Render request p95</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="render-request-p95">
-            {renderRequestP95Ms.toFixed(1)} ms
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Active renders</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="active-renders">
-            {activeRenders}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={METRIC_LABEL_CLASSES}>Queued renders</dt>
-          <dd className={METRIC_VALUE_CLASSES} data-metric="queued-renders">
-            {queuedRenders}
-          </dd>
-        </div>
-      </dl>
     </aside>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  testId,
+}: {
+  label: string;
+  value: string | number;
+  testId: string;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className={METRIC_LABEL_CLASSES}>{label}</dt>
+      <dd className={METRIC_VALUE_CLASSES} data-metric={testId}>
+        {value}
+      </dd>
+    </div>
   );
 }
