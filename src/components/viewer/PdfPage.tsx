@@ -78,6 +78,7 @@ export function PdfPage({
     let page: PDFPageProxy | undefined;
     let renderTask: RenderTask | undefined;
     let runnerStarted = false;
+    let runnerSettled = false;
 
     onMetrics(pageNumber, { canvasBytes: 0 });
 
@@ -150,6 +151,7 @@ export function PdfPage({
         // A page proxy owns cached operator-list and graphics resources. Release them
         // after the render task has settled, including cancellation during getPage().
         page?.cleanup();
+        runnerSettled = true;
 
         if (signal.aborted && renderGeneration.active) {
           // Drop the backing store only when this task still owns the canvas. A newer
@@ -166,9 +168,9 @@ export function PdfPage({
       scheduledTask.cancel();
       scheduledTaskRef.current = null;
 
-      // Queued work never enters its runner, so no runner finally-block will release
-      // this canvas. Active work owns cleanup and clears the backing store itself.
-      if (!runnerStarted && renderGeneration.active) {
+      // Queued work has no runner cleanup, and completed work has already settled.
+      // In-flight work releases its backing store from the runner's finally-block.
+      if ((!runnerStarted || runnerSettled) && renderGeneration.active) {
         canvas.width = 0;
         canvas.height = 0;
       }

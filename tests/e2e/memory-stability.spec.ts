@@ -50,12 +50,14 @@ test('keeps rendered canvas memory bounded across repeated document and scroll c
         memoryMb: Number.parseFloat(readMetric('canvas-memory')),
         renderedPages: Number(readMetric('rendered-pages')),
         canvasCount: document.querySelectorAll('.viewer-scrollport canvas').length,
+        devicePixelRatio: window.devicePixelRatio,
       };
     });
 
     peakCanvasMemoryMb = Math.max(peakCanvasMemoryMb, metrics.memoryMb);
     peakRenderedPages = Math.max(peakRenderedPages, metrics.renderedPages);
 
+    expect(metrics.devicePixelRatio).toBe(1);
     expect(metrics.canvasCount).toBeLessThanOrEqual(12);
     expect(metrics.renderedPages).toBeLessThanOrEqual(12);
     expect(metrics.memoryMb).toBeLessThan(64);
@@ -64,7 +66,13 @@ test('keeps rendered canvas memory bounded across repeated document and scroll c
 
   process.stdout.write(
     `\nDocuFlow memory stability: ${JSON.stringify(
-      { cycles, pagesPerDocument: 160, peakCanvasMemoryMb, peakRenderedPages },
+      {
+        cycles,
+        pagesPerDocument: 160,
+        devicePixelRatio: 1,
+        peakCanvasMemoryMb,
+        peakRenderedPages,
+      },
       null,
       2,
     )}\n`,
