@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { memo, useCallback, useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { SchedulerSnapshot } from '../../engine/scheduling/RenderScheduler';
@@ -17,7 +17,7 @@ interface PdfViewerProps {
   onError: (error: Error) => void;
 }
 
-export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfViewerProps) {
+function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfViewerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const viewportWidth = useElementWidth(scrollRef);
   const pageRatio = usePdfPageGeometry(pdf, onError);
@@ -105,3 +105,5 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
     </div>
   );
 }
+
+export const PdfViewer = memo(PdfViewerComponent);

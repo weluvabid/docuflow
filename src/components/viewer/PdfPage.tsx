@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { RenderScheduler } from '../../engine/scheduling/RenderScheduler';
 import { useElementWidth } from '../../hooks/useElementWidth';
@@ -15,7 +15,7 @@ interface PdfPageProps {
   onError: (error: Error) => void;
 }
 
-export function PdfPage({
+function PdfPageComponent({
   pdf,
   pageNumber,
   priority,
@@ -51,3 +51,5 @@ export function PdfPage({
     </div>
   );
 }
+
+export const PdfPage = memo(PdfPageComponent);
