@@ -8,7 +8,21 @@ import type { SchedulerSnapshot } from '../engine/scheduling/RenderScheduler';
 import { pdfjs } from '../lib/pdf';
 
 function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unable to open this PDF.';
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = error.message;
+
+    if (typeof message === 'string' && message.trim()) {
+      return message;
+    }
+  }
+
+  return typeof error === 'string' && error.trim()
+    ? error
+    : 'Unable to open this PDF. Check that the file is a valid, readable PDF.';
 }
 
 export default function App() {
@@ -239,7 +253,9 @@ export default function App() {
                 <path d="M7 19v7h18v-7" />
               </svg>
             </div>
-            <h1>{isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}</h1>
+            <h1 role={isLoading ? 'status' : undefined}>
+              {isLoading ? 'Opening PDF…' : 'Drop a PDF to get started'}
+            </h1>
             <p>or</p>
             <button
               className="primary-button"
@@ -250,7 +266,7 @@ export default function App() {
               Choose a file
             </button>
             {error ? (
-              <p className="error-message" role="alert">
+              <p className="error-message" role="alert" data-testid="pdf-load-error">
                 {error}
               </p>
             ) : null}

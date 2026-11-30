@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { RenderScheduler } from '../../engine/scheduling/RenderScheduler';
@@ -19,10 +19,15 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
   const [viewportWidth, setViewportWidth] = useState(0);
   const previousScrollOffsetRef = useRef(0);
   const scrollDirectionRef = useRef(1);
-  const scheduler = useMemo(
-    () => new RenderScheduler(3, onSchedulerMetrics, onError),
-    [onError, onSchedulerMetrics],
-  );
+  const [scheduler, setScheduler] = useState<RenderScheduler | null>(null);
+
+  useEffect(() => {
+    const instance = new RenderScheduler(3, onSchedulerMetrics, onError);
+
+    setScheduler(instance);
+
+    return () => instance.dispose();
+  }, [onError, onSchedulerMetrics]);
 
   useEffect(() => {
     let active = true;
@@ -65,8 +70,6 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => () => scheduler.dispose(), [scheduler]);
-
   const estimateSize = useCallback(() => {
     const pageWidth = Math.min(Math.max(viewportWidth - 48, 320), 960);
 
@@ -95,6 +98,10 @@ export function PdfViewer({ pdf, onMetrics, onSchedulerMetrics, onError }: PdfVi
   const totalSize = virtualizer.getTotalSize();
   const scrollOffset = virtualizer.scrollOffset ?? 0;
   const viewportHeight = scrollRef.current?.clientHeight ?? 0;
+
+  if (!scheduler) {
+    return <div className="viewer-scrollport" ref={scrollRef} />;
+  }
 
   return (
     <div className="viewer-scrollport" ref={scrollRef}>

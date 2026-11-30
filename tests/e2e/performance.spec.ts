@@ -17,8 +17,21 @@ test('records scrolling and rendering metrics for a PDF fixture', async ({ page 
   const initialRenderStartedAt = Date.now();
 
   await page.locator('input[type="file"]').setInputFiles(fixturePath);
-  await expect(page.getByLabel('Rendering performance')).toBeVisible();
-  await expect(page.locator('[data-metric="rendered-pages"]')).not.toHaveText('0');
+
+  const hud = page.locator('.performance-hud');
+  const loadError = page.getByTestId('pdf-load-error');
+  const loadOutcome = await Promise.race([
+    hud.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'loaded' as const),
+    loadError.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'error' as const),
+  ]);
+
+  if (loadOutcome === 'error') {
+    throw new Error(`PDF failed to load: ${(await loadError.textContent())?.trim()}`);
+  }
+
+  await expect(page.locator('[data-metric="rendered-pages"]')).not.toHaveText('0', {
+    timeout: 15_000,
+  });
   const firstPageRenderMs = Date.now() - initialRenderStartedAt;
 
   const measurements = await page.evaluate(
