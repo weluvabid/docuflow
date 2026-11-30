@@ -42,6 +42,8 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   const scrollbarDraggingRef = useRef(false);
   const rebasingRef = useRef(false);
   const rebaseFrameRef = useRef<number | null>(null);
+  const logicalScrollBaseRef = useRef(0);
+  const pendingRebaseRef = useRef<{ shift: number; offset: number } | null>(null);
   const previousScrollOffsetRef = useRef(0);
   const scrollDirectionRef = useRef<1 | -1>(1);
   const scheduler = useRenderScheduler(onSchedulerMetrics, onError);
@@ -108,11 +110,11 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
           rebaseFrameRef.current = requestAnimationFrame(() => {
             rebaseFrameRef.current = null;
 
-            const currentOffset = scrollElement.scrollTop;
-
-            scrollElement.scrollTop =
-              shift > 0 ? Math.max(0, currentOffset - shiftOffset) : currentOffset + shiftOffset;
-            previousScrollOffsetRef.current = scrollElement.scrollTop;
+            // Keep the document coordinate stable. The physical scrollTop is
+            // translated only after React has committed the new window, inside
+            // useLayoutEffect, so the browser cannot paint the intermediate state.
+            pendingRebaseRef.current = { shift, offset: shiftOffset };
+            logicalScrollBaseRef.current += shiftOffset * Math.sign(shift);
             setWindowStartPage((current) => current + shift);
           });
         }
@@ -125,6 +127,19 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
 
     if (!element) {
       return;
+    }
+
+    const pendingRebase = pendingRebaseRef.current;
+
+    if (pendingRebase !== null) {
+      const currentOffset = element.scrollTop;
+
+      element.scrollTop =
+        pendingRebase.shift > 0
+          ? Math.max(0, currentOffset - pendingRebase.offset)
+          : currentOffset + pendingRebase.offset;
+      pendingRebaseRef.current = null;
+      previousScrollOffsetRef.current = element.scrollTop;
     }
 
     const pendingPage = pendingLogicalPageRef.current;
@@ -180,9 +195,13 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
 
       pendingLogicalPageRef.current = targetPage;
       pendingEdgeRef.current = null;
+      // A direct jump can replace the segment without traversing its prefix.
+      // Seed the logical base from the document-wide estimate; subsequent
+      // measured rebases then preserve the exact accumulated pixel coordinate.
+      logicalScrollBaseRef.current = nextStart * (estimateSize() + 24);
       setWindowStartPage(nextStart);
     },
-    [pdf.numPages, virtualizer, windowStartPage],
+    [estimateSize, pdf.numPages, virtualizer, windowStartPage],
   );
 
   useKeyboardScroll(
@@ -323,11 +342,16 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     [currentPage, navigateToPage, pdf.numPages],
   );
 
+  // The logical coordinate is independent of the current physical segment.
+  // logicalScrollBaseRef accumulates the exact measured distance removed from
+  // the top during each rebase; scrollTop is only the segment-local remainder.
+  const logicalOffset = logicalScrollBaseRef.current + scrollOffset;
+  const logicalPagePitch = estimateSize() + 24;
+  const logicalDocumentHeight = Math.max(viewportHeight, pdf.numPages * logicalPagePitch - 24);
   const { height: thumbHeight, top: thumbTop } = getLogicalScrollbarThumb(
-    currentPage,
-    pdf.numPages,
+    logicalOffset,
+    logicalDocumentHeight,
     viewportHeight,
-    estimateSize(),
   );
 
   const scrollportProps = {

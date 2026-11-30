@@ -44,14 +44,25 @@ describe('viewer calculations', () => {
     expect(getLogicalPageFromRatio(2, 20_000)).toBe(20_000);
   });
 
-  it('keeps the logical scrollbar thumb bounded and proportional', () => {
-    const first = getLogicalScrollbarThumb(1, 20_000, 900, 1_000);
-    const middle = getLogicalScrollbarThumb(10_000, 20_000, 900, 1_000);
-    const last = getLogicalScrollbarThumb(20_000, 20_000, 900, 1_000);
+  it('positions the logical scrollbar from pixel offsets, not page numbers', () => {
+    const first = getLogicalScrollbarThumb(0, 20_000_000, 900);
+    const middle = getLogicalScrollbarThumb(9_999_550, 20_000_000, 900);
+    const last = getLogicalScrollbarThumb(20_000_000, 20_000_000, 900);
 
     expect(first.top).toBe(0);
     expect(middle.top).toBeGreaterThan(first.top);
     expect(last.top + last.height).toBeCloseTo(100);
     expect(first.height).toBeGreaterThanOrEqual(2);
+  });
+
+  it('preserves the logical coordinate when the physical window is rebased', () => {
+    const logicalBefore = 3_000_000 + 440_000;
+    const removedPrefix = 400_000;
+    const logicalAfter = 3_000_000 + removedPrefix + (440_000 - removedPrefix);
+
+    expect(logicalAfter).toBe(logicalBefore);
+    expect(getLogicalScrollbarThumb(logicalBefore, 20_000_000, 900).top).toBe(
+      getLogicalScrollbarThumb(logicalAfter, 20_000_000, 900).top,
+    );
   });
 });

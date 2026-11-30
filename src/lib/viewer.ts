@@ -86,15 +86,15 @@ export function getLogicalPageFromRatio(ratio: number, totalPages: number): numb
 }
 
 export function getLogicalScrollbarThumb(
-  currentPage: number,
-  totalPages: number,
+  logicalOffset: number,
+  documentHeight: number,
   viewportHeight: number,
-  estimatedPageHeight: number,
 ): { height: number; top: number } {
-  const documentHeight = Math.max(1, totalPages * estimatedPageHeight);
-  const height = Math.max(2, Math.min(100, (100 * Math.max(1, viewportHeight)) / documentHeight));
-  const progress =
-    (Math.max(1, Math.min(totalPages, currentPage)) - 1) / Math.max(1, totalPages - 1);
+  const safeDocumentHeight = Math.max(1, documentHeight);
+  const safeViewportHeight = Math.max(1, viewportHeight);
+  const height = Math.max(2, Math.min(100, (100 * safeViewportHeight) / safeDocumentHeight));
+  const maxLogicalOffset = Math.max(0, safeDocumentHeight - safeViewportHeight);
+  const progress = Math.max(0, Math.min(1, logicalOffset / Math.max(1, maxLogicalOffset)));
 
   return { height, top: progress * (100 - height) };
 }

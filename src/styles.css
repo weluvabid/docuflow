@@ -65,6 +65,8 @@ body {
   height: 100%;
   overflow: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
+  scroll-behavior: auto;
   scrollbar-width: none;
 }
 
