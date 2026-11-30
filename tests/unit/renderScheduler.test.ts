@@ -150,4 +150,87 @@ describe('RenderScheduler', () => {
     await flush();
     scheduler.dispose();
   });
+
+  it('aborts active work and discards queued work on disposal', async () => {
+    const activeStarted = deferred();
+    const activeAborted = deferred();
+    const queuedRunner = vi.fn(async () => undefined);
+    const snapshots: Array<{ active: number; queued: number }> = [];
+    const scheduler = new RenderScheduler(1, (snapshot) => snapshots.push(snapshot), vi.fn());
+
+    scheduler.schedule(1, 0, async (signal) => {
+      activeStarted.resolve();
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+
+          return;
+        }
+
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      activeAborted.resolve();
+    });
+    scheduler.schedule(2, 1, queuedRunner);
+
+    await activeStarted.promise;
+    scheduler.dispose();
+    await activeAborted.promise;
+    await flush();
+
+    expect(queuedRunner).not.toHaveBeenCalled();
+    expect(snapshots.at(-1)).toEqual({ active: 0, queued: 0 });
+  });
+
+  it('rejects scheduling after disposal', () => {
+    const scheduler = new RenderScheduler(1, () => undefined, vi.fn());
+
+    scheduler.dispose();
+
+    expect(() => scheduler.schedule(1, 0, async () => undefined)).toThrow(
+      'Cannot schedule work on a disposed renderer.',
+    );
+  });
+
+  it('reports task failures and continues pumping queued work', async () => {
+    const onError = vi.fn();
+    const started: number[] = [];
+    const scheduler = new RenderScheduler(1, () => undefined, onError);
+
+    scheduler.schedule(1, 0, async () => {
+      throw new Error('render failed');
+    });
+    scheduler.schedule(2, 1, async () => {
+      started.push(2);
+    });
+
+    await flush();
+    await flush();
+
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledWith(new Error('render failed'));
+    expect(started).toEqual([2]);
+    scheduler.dispose();
+  });
+
+  it('does not report failures from cancelled work', async () => {
+    const onError = vi.fn();
+    const started = deferred();
+    const scheduler = new RenderScheduler(1, () => undefined, onError);
+
+    const task = scheduler.schedule(1, 0, async (signal) => {
+      started.resolve();
+      await new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      throw new Error('expected cancellation');
+    });
+
+    await started.promise;
+    task.cancel();
+    await flush();
+
+    expect(onError).not.toHaveBeenCalled();
+    scheduler.dispose();
+  });
 });
