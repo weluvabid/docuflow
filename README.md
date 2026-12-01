@@ -11,6 +11,44 @@ A high-performance PDF viewer built for large documents. DocuFlow uses PDF.js fo
 - Render cancellation, document replacement, password-protected PDFs and resource cleanup.
 - Compact live performance HUD with detailed metrics in its diagnostics popover.
 
+## Engineering Decisions
+
+DocuFlow is built around a small set of deliberate performance and architecture choices:
+
+- **Priority-based Render Scheduler**  
+  Pages are rendered through a bounded, cancellable scheduler that prioritizes visible content and the direction of travel. At most three render tasks execute at once. Queued work is reprioritized as the reader moves, and work that is no longer needed can be cancelled before or during execution. This keeps rendering work predictable and prevents a backlog from building up during fast scrolling.
+
+- **Segmented Virtualization**  
+  Instead of giving the browser a scroll range for the entire document, DocuFlow maintains a moving window of pages. The physical window is capped at 800 pages and shifts in segments of up to 400 pages as the reader approaches its boundaries. The logical document remains navigable independently of that window, removing browser scroll-height limits and allowing navigation through documents with tens of thousands of pages.
+
+- **Stable Window Rebasing**  
+  When the virtual window shifts, DocuFlow updates its logical scroll offset and adjusts the physical scroll position so the visible content stays in place. Page-height estimates provide positions for pages that have not yet been measured; virtualizer measurements refine those positions as pages are rendered. The logical scrollbar is calculated from document height and pixel offset rather than page number, so it continues to represent progress through documents with different page dimensions. This provides continuous navigation without visible jumps, including on documents larger than 1GB.
+
+- **Strict Render Cancellation & Generation Tracking**  
+  Every page render has an identifiable task and can be cancelled. Cancellation reaches both PDF.js canvas rendering and the independently rendered text layer. Obsolete work is prevented from becoming the current page output, and canvas backing stores are released when rendering is cancelled or cleaned up. A replacement render for the same page does not start while its previous active task is still settling. This prevents stale work from interfering with newer navigation and keeps rapid scrolling and document replacement responsive.
+
+- **Bounded Memory Footprint**  
+  Only the pages needed by the virtualized window are kept rendered, and render concurrency is bounded. DocuFlow tracks each page's canvas allocation using its backing-store dimensions (`width × height × 4`), along with rendered-page, active-render and queued-render counts. When a page is released, its canvas allocation is removed and its backing store is cleared. This keeps canvas memory controlled even when viewing extremely large files.
+
+- **First-class Performance Instrumentation**  
+  The viewer measures page acquisition, render setup, PDF.js render time, scheduler wait, render execution, total render-request time, canvas memory and active/queued work. P95 values are calculated from a rolling window of up to 200 samples. Document-open, document-ready and first-page-painted marks are recorded, while the live performance HUD exposes the current metrics and detailed diagnostics. The benchmark suite also records rAF callback cadence, frame-interval P50/P95 and long tasks. These measurements were used to guide and evaluate the viewer's performance work.
+
+### Rendering and document lifecycle
+
+Canvas rendering and the selectable PDF.js text layer are separate parts of the page-rendering pipeline. Both use the page viewport, and the text layer's `--total-scale-factor` is synchronized with the viewport scale so selectable text remains aligned with the rendered page. The canvas stays hidden until rendering succeeds, and the first-page-painted mark is recorded after both canvas and text-layer rendering have completed.
+
+Document loading is coordinated with sequence identifiers. Starting a newer load invalidates older asynchronous work; the previous PDF.js loading task is destroyed and its pending destruction is awaited before the replacement load proceeds. Password callbacks are scoped to the active load, and closing or unmounting the viewer invalidates outstanding work and releases the loading task. This keeps document replacement from allowing an older load to take ownership of the viewer state.
+
+### Navigation
+
+Next/previous controls, direct page entry, keyboard navigation and the logical scrollbar use the same page-navigation path. Navigation is based on virtualizer offsets and the logical document position, including the 16-pixel spacing around the page list. Current-page tracking uses the measured page ranges and logical reading offset, accounting for page boundaries and gaps rather than relying only on the nearest page index.
+
+### Repeatable performance testing
+
+The fixture generator creates deterministic text-heavy, vector-heavy, table, image and mixed-content PDFs using a fixed seed. Each fixture includes a manifest with its byte size, SHA-256 digest, page count and content composition. The Playwright benchmark runs a ten-second forward-and-back scrolling workload and records frame intervals, long tasks, document-ready and first-page-paint times, render-stage P95 values, canvas memory and scheduler state.
+
+The browser suite also exercises rapid bidirectional scrolling, render cancellation, repeated document replacement, memory stability, password-protected PDFs, rendering correctness and accessibility across Chromium, Firefox and WebKit. The measured results and large-document stress tests are recorded in the [Performance testing](#performance-testing) section below.
+
 ## Performance testing
 
 DocuFlow's benchmark process evolved from page-count-only fixture checks into repeatable, mixed-content browser workloads and large-file stress tests.
