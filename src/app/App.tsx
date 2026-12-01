@@ -336,6 +336,23 @@ export default function App() {
                         </a>
                       ))}
                     </div>
+                    <p className="mt-3 text-[11px] text-stone-400">
+                      Keyboard shortcuts:{' '}
+                      <kbd className="rounded border border-stone-200 bg-white px-1 py-0.5 font-medium text-stone-500">
+                        N
+                      </kbd>{' '}
+                      next
+                      <span aria-hidden="true"> · </span>
+                      <kbd className="rounded border border-stone-200 bg-white px-1 py-0.5 font-medium text-stone-500">
+                        P
+                      </kbd>{' '}
+                      previous
+                      <span aria-hidden="true"> · </span>
+                      <kbd className="rounded border border-stone-200 bg-white px-1 py-0.5 font-medium text-stone-500">
+                        C
+                      </kbd>{' '}
+                      close
+                    </p>
                   </div>
                 </section>
               </div>
