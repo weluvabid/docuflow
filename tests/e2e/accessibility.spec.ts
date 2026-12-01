@@ -126,7 +126,7 @@ test('keeps the skip link visually hidden until keyboard focus', async ({ page }
 
   await skipLink.focus();
   await expect(skipLink).toBeVisible();
-  await expect(skipLink).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(skipLink).toHaveCSS('top', '16px');
 });
 
 test('supports document and page keyboard shortcuts', async ({ page }) => {
@@ -175,6 +175,9 @@ test('supports document and page keyboard shortcuts', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Open a document' })).toHaveCount(0);
 
+  // Escape leaves focus in the page-number input; return to the document region
+  // before testing the global close shortcut, which intentionally ignores inputs.
+  await pages.focus();
   await page.keyboard.press('c');
   await expect(page.getByRole('heading', { name: 'Open a document' })).toBeVisible();
 });

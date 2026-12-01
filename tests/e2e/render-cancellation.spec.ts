@@ -40,7 +40,7 @@ test('cancels obsolete renders during rapid bidirectional scrolling', async ({ p
     .poll(
       () =>
         scrollport
-          .locator('.virtual-row canvas')
+          .locator('[data-index] canvas')
           .evaluateAll((canvases) =>
             canvases.some((canvas) => (canvas as HTMLCanvasElement).style.opacity === '1'),
           ),
