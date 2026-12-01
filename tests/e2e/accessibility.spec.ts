@@ -143,9 +143,31 @@ test('supports document and page keyboard shortcuts', async ({ page }) => {
   await pages.focus();
   await page.keyboard.press('n');
   await expect(status).toHaveText('Page 2 of 24');
+  await expect
+    .poll(() =>
+      pages.evaluate((element) => {
+        const page = element.querySelector<HTMLElement>('[data-index="1"]');
+
+        return page
+          ? Math.round(page.getBoundingClientRect().top - element.getBoundingClientRect().top)
+          : null;
+      }),
+    )
+    .toBe(16);
 
   await page.keyboard.press('p');
   await expect(status).toHaveText('Page 1 of 24');
+  await expect
+    .poll(() =>
+      pages.evaluate((element) => {
+        const page = element.querySelector<HTMLElement>('[data-index="0"]');
+
+        return page
+          ? Math.round(page.getBoundingClientRect().top - element.getBoundingClientRect().top)
+          : null;
+      }),
+    )
+    .toBe(16);
 
   await page.keyboard.press('g');
   await expect(page.getByRole('spinbutton', { name: 'Go to page' })).toBeFocused();

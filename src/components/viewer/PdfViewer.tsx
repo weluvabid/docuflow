@@ -23,6 +23,7 @@ import type { PageRenderMetric } from '../../lib/renderMetrics';
 import { PdfPage } from './PdfPage';
 
 const MAX_WINDOW_PAGES = 800;
+const PAGE_EDGE_PADDING = 16;
 
 interface PdfViewerProps {
   pdf: PDFDocumentProxy;
@@ -124,6 +125,17 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     },
   });
 
+  const scrollPageToTopWithPadding = useCallback(
+    (localIndex: number) => {
+      const offset = virtualizer.getOffsetForIndex(localIndex, 'start')?.[0];
+
+      if (offset !== undefined) {
+        virtualizer.scrollToOffset(Math.max(0, offset - PAGE_EDGE_PADDING));
+      }
+    },
+    [virtualizer],
+  );
+
   useLayoutEffect(() => {
     const element = scrollRef.current;
 
@@ -153,7 +165,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         Math.min(windowPageCount - 1, pendingPage - windowStartPage - 1),
       );
 
-      virtualizer.scrollToIndex(localIndex, { align: 'start' });
+      scrollPageToTopWithPadding(localIndex);
       previousScrollOffsetRef.current = element.scrollTop;
     } else {
       const pendingEdge = pendingEdgeRef.current;
@@ -166,7 +178,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     }
 
     rebasingRef.current = false;
-  }, [virtualizer, windowPageCount, windowStartPage]);
+  }, [scrollPageToTopWithPadding, windowPageCount, windowStartPage]);
 
   const navigateToPage = useCallback(
     (requestedPage: number) => {
@@ -190,7 +202,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
 
       if (nextStart === windowStartPage) {
         pendingLogicalPageRef.current = null;
-        virtualizer.scrollToIndex(targetPage - windowStartPage - 1, { align: 'start' });
+        scrollPageToTopWithPadding(targetPage - windowStartPage - 1);
 
         return;
       }
@@ -203,7 +215,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
       logicalScrollBaseRef.current = nextStart * (estimateSize() + 24);
       setWindowStartPage(nextStart);
     },
-    [estimateSize, pdf.numPages, virtualizer, windowStartPage],
+    [estimateSize, pdf.numPages, scrollPageToTopWithPadding, windowStartPage],
   );
 
   useKeyboardScroll(
