@@ -27,7 +27,7 @@
     "prepare": "sh ./scripts/install-hooks.sh"
   },
   "dependencies": {
-    "@tanstack/react-virtual": "3.13.18",
+    "@tanstack/react-virtual": "3.14.32",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
