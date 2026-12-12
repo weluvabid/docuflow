@@ -44,7 +44,6 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   const rebasingRef = useRef(false);
   const rebaseFrameRef = useRef<number | null>(null);
   const logicalScrollBaseRef = useRef(0);
-  const pendingRebaseRef = useRef<{ shift: number; offset: number } | null>(null);
   const previousScrollOffsetRef = useRef(0);
   const scrollDirectionRef = useRef<1 | -1>(1);
   const scheduler = useRenderScheduler(onSchedulerMetrics, onError);
@@ -61,6 +60,10 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     [],
   );
 
+  // Pixel distance occupied by pages removed from the start of the virtual window.
+  // This is a layout origin, not a correction to the browser's scroll position.
+  const scrollMargin = logicalScrollBaseRef.current;
+
   const estimateSize = useCallback(
     () => estimatePageHeight(viewportWidth, pageRatio),
     [pageRatio, viewportWidth],
@@ -71,6 +74,9 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     count: windowPageCount,
     getScrollElement: () => scrollRef.current,
     estimateSize,
+    // Keep the virtualizer's local range relative to the rebased window while
+    // retaining document-space item offsets in the browser's scroll coordinate.
+    scrollMargin,
     overscan: 3,
     gap: 24,
     paddingStart: 16,
@@ -103,20 +109,22 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         : 0;
 
       if (shift !== 0 && rebaseFrameRef.current === null) {
-        const shiftOffset = instance.getOffsetForIndex(Math.abs(shift), 'start')?.[0];
+        const absoluteOffset = instance.getOffsetForIndex(Math.abs(shift), 'start')?.[0];
+        const shiftOffset =
+          absoluteOffset === undefined ? undefined : absoluteOffset - scrollMargin;
 
-        if (shiftOffset !== undefined) {
+        if (shiftOffset !== undefined && shiftOffset > 0) {
           // TanStack Virtual invokes onChange from its measurement/notification
-          // cycle. Defer both scroll rebasing and React state updates so we never
-          // synchronously re-enter that cycle from inside onChange.
+          // cycle. Defer the window-origin update so we never synchronously
+          // re-enter that cycle from inside onChange. Crucially, do not write
+          // scrollTop: the prefix spacer preserves every surviving page's
+          // document-space position while the virtualizer changes its origin.
           rebasingRef.current = true;
           rebaseFrameRef.current = requestAnimationFrame(() => {
             rebaseFrameRef.current = null;
 
-            // Keep the document coordinate stable. The physical scrollTop is
-            // translated only after React has committed the new window, inside
-            // useLayoutEffect, so the browser cannot paint the intermediate state.
-            pendingRebaseRef.current = { shift, offset: shiftOffset };
+            // Move the virtual window origin by exactly the removed prefix size.
+            // The browser's scrollTop remains untouched throughout the rebase.
             logicalScrollBaseRef.current += shiftOffset * Math.sign(shift);
             setWindowStartPage((current) => current + shift);
           });
@@ -141,19 +149,6 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
 
     if (!element) {
       return;
-    }
-
-    const pendingRebase = pendingRebaseRef.current;
-
-    if (pendingRebase !== null) {
-      const currentOffset = element.scrollTop;
-
-      element.scrollTop =
-        pendingRebase.shift > 0
-          ? Math.max(0, currentOffset - pendingRebase.offset)
-          : currentOffset + pendingRebase.offset;
-      pendingRebaseRef.current = null;
-      previousScrollOffsetRef.current = element.scrollTop;
     }
 
     const pendingPage = pendingLogicalPageRef.current;
@@ -356,10 +351,9 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     [currentPage, navigateToPage, pdf.numPages],
   );
 
-  // The logical coordinate is independent of the current physical segment.
-  // logicalScrollBaseRef accumulates the exact measured distance removed from
-  // the top during each rebase; scrollTop is only the segment-local remainder.
-  const logicalOffset = logicalScrollBaseRef.current + scrollOffset;
+  // scrollOffset remains in document coordinates. Rebasing changes only the
+  // virtualizer's local origin; it does not translate the browser scroll position.
+  const logicalOffset = scrollOffset;
   const logicalPagePitch = estimateSize() + 24;
   const logicalDocumentHeight = Math.max(viewportHeight, pdf.numPages * logicalPagePitch - 24);
   const { height: thumbHeight, top: thumbTop } = getLogicalScrollbarThumb(
@@ -451,6 +445,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           Page {currentPage} of {pdf.numPages}
         </span>
+        <div aria-hidden="true" className="w-full" style={{ height: `${scrollMargin}px` }} />
         <div className="relative w-full" style={{ height: `${totalSize}px` }}>
           {virtualItems.map((virtualItem) => (
             <div
@@ -459,7 +454,7 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
               data-index={virtualItem.index}
               ref={virtualizer.measureElement}
               style={{
-                transform: `translateY(${virtualItem.start}px)`,
+                transform: `translateY(${virtualItem.start - scrollMargin}px)`,
               }}
             >
               <PdfPage
