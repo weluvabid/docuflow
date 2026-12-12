@@ -43,14 +43,8 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
   const scrollbarDraggingRef = useRef(false);
   const rebasingRef = useRef(false);
   const rebaseFrameRef = useRef<number | null>(null);
-  const scrollingRef = useRef(false);
-  const scrollIdleTimerRef = useRef<number | null>(null);
   const logicalScrollBaseRef = useRef(0);
   const pendingRebaseRef = useRef<{ shift: number; offset: number } | null>(null);
-  const deferredRebaseRef = useRef<{ shift: number; offset: number } | null>(null);
-  const scheduleRebaseRef = useRef<((rebase: { shift: number; offset: number }) => void) | null>(
-    null,
-  );
   const previousScrollOffsetRef = useRef(0);
   const scrollDirectionRef = useRef<1 | -1>(1);
   const scheduler = useRenderScheduler(onSchedulerMetrics, onError);
@@ -62,10 +56,6 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
     () => () => {
       if (rebaseFrameRef.current !== null) {
         cancelAnimationFrame(rebaseFrameRef.current);
-      }
-
-      if (scrollIdleTimerRef.current !== null) {
-        window.clearTimeout(scrollIdleTimerRef.current);
       }
     },
     [],
@@ -116,118 +106,24 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
         const shiftOffset = instance.getOffsetForIndex(Math.abs(shift), 'start')?.[0];
 
         if (shiftOffset !== undefined) {
-          const rebase = { shift, offset: shiftOffset };
+          // TanStack Virtual invokes onChange from its measurement/notification
+          // cycle. Defer both scroll rebasing and React state updates so we never
+          // synchronously re-enter that cycle from inside onChange.
+          rebasingRef.current = true;
+          rebaseFrameRef.current = requestAnimationFrame(() => {
+            rebaseFrameRef.current = null;
 
-          // Changing scrollTop during a native touch fling can interrupt the
-          // browser's momentum and produce a visible jump. Keep only the latest
-          // required translation and apply it once native scrolling has settled.
-          if (scrollingRef.current) {
-            deferredRebaseRef.current = rebase;
-          } else {
-            scheduleRebaseRef.current?.(rebase);
-          }
+            // Keep the document coordinate stable. The physical scrollTop is
+            // translated only after React has committed the new window, inside
+            // useLayoutEffect, so the browser cannot paint the intermediate state.
+            pendingRebaseRef.current = { shift, offset: shiftOffset };
+            logicalScrollBaseRef.current += shiftOffset * Math.sign(shift);
+            setWindowStartPage((current) => current + shift);
+          });
         }
-      } else if (shift === 0) {
-        deferredRebaseRef.current = null;
       }
     },
   });
-
-  const scheduleRebase = useCallback((rebase: { shift: number; offset: number }) => {
-    if (rebasingRef.current || rebaseFrameRef.current !== null) {
-      return;
-    }
-
-    if (scrollingRef.current) {
-      deferredRebaseRef.current = rebase;
-
-      return;
-    }
-
-    rebasingRef.current = true;
-    rebaseFrameRef.current = requestAnimationFrame(() => {
-      rebaseFrameRef.current = null;
-
-      // A new gesture may begin between scrollend and this animation frame.
-      // If it does, wait for that gesture/fling to finish instead of fighting it.
-      if (scrollingRef.current) {
-        rebasingRef.current = false;
-        deferredRebaseRef.current = rebase;
-
-        return;
-      }
-
-      // Keep the document coordinate stable. The physical scrollTop is
-      // translated only after React has committed the new window, inside
-      // useLayoutEffect, so the browser cannot paint the intermediate state.
-      pendingRebaseRef.current = rebase;
-      deferredRebaseRef.current = null;
-      logicalScrollBaseRef.current += rebase.offset * Math.sign(rebase.shift);
-      setWindowStartPage((current) => current + rebase.shift);
-    });
-  }, []);
-
-  useEffect(() => {
-    scheduleRebaseRef.current = scheduleRebase;
-
-    const element = scrollRef.current;
-
-    if (!element) {
-      return;
-    }
-
-    const supportsScrollEnd = 'onscrollend' in element;
-
-    const finishScrolling = () => {
-      scrollingRef.current = false;
-
-      if (scrollIdleTimerRef.current !== null) {
-        window.clearTimeout(scrollIdleTimerRef.current);
-        scrollIdleTimerRef.current = null;
-      }
-
-      const deferredRebase = deferredRebaseRef.current;
-
-      if (deferredRebase !== null) {
-        scheduleRebaseRef.current?.(deferredRebase);
-      }
-    };
-
-    const handleScroll = () => {
-      scrollingRef.current = true;
-
-      if (!supportsScrollEnd) {
-        if (scrollIdleTimerRef.current !== null) {
-          window.clearTimeout(scrollIdleTimerRef.current);
-        }
-
-        // Compatibility path for browsers without scrollend. Modern browsers
-        // use the native event, which includes the end of momentum scrolling.
-        scrollIdleTimerRef.current = window.setTimeout(finishScrolling, 200);
-      }
-    };
-
-    // Capture runs before the virtualizer's target/bubble scroll listener, so
-    // onChange sees the active-scroll state for the same scroll event.
-    element.addEventListener('scroll', handleScroll, { capture: true, passive: true });
-
-    if (supportsScrollEnd) {
-      element.addEventListener('scrollend', finishScrolling);
-    }
-
-    return () => {
-      element.removeEventListener('scroll', handleScroll, true);
-
-      if (supportsScrollEnd) {
-        element.removeEventListener('scrollend', finishScrolling);
-      }
-
-      if (scrollIdleTimerRef.current !== null) {
-        window.clearTimeout(scrollIdleTimerRef.current);
-        scrollIdleTimerRef.current = null;
-      }
-    };
-  }, [scheduleRebase]);
 
   const scrollPageToTopWithPadding = useCallback(
     (localIndex: number) => {
@@ -294,7 +190,6 @@ function PdfViewerComponent({ pdf, onMetrics, onSchedulerMetrics, onError }: Pdf
       }
 
       rebasingRef.current = false;
-      deferredRebaseRef.current = null;
       const nextStart = Math.max(
         0,
         Math.min(
